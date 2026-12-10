@@ -1,0 +1,3079 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Star Drifter 3D</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700;900&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    /* Global reset and mobile touch lock */
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #03050c;
+      font-family: 'Inter', sans-serif;
+      touch-action: none;
+    }
+    #webglContainer {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .font-display { font-family: 'Orbitron', sans-serif; }
+
+    /* Tactile 3D arcade buttons */
+    .arcade-btn {
+      background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+      box-shadow: 0 4px 0 #0369a1, 0 8px 25px rgba(56, 189, 248, 0.45);
+      transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.15s ease;
+    }
+    .arcade-btn:hover { filter: brightness(1.08); }
+    .arcade-btn:active {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #0369a1, 0 4px 12px rgba(56, 189, 248, 0.4);
+    }
+    .hangar-btn {
+      background: linear-gradient(180deg, #a855f7 0%, #6d28d9 100%);
+      box-shadow: 0 4px 0 #4c1d95, 0 8px 25px rgba(168, 85, 247, 0.4);
+      transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.15s ease;
+    }
+    .hangar-btn:hover { filter: brightness(1.1); }
+    .hangar-btn:active {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #4c1d95, 0 4px 12px rgba(168, 85, 247, 0.35);
+    }
+
+    /* Glassmorphic overlay panels */
+    .glass-panel {
+      background: rgba(7, 11, 24, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.78);
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { text-shadow: 0 0 16px rgba(56, 189, 248, 0.65), 0 0 32px rgba(99, 102, 241, 0.45); }
+      50% { text-shadow: 0 0 26px rgba(56, 189, 248, 0.95), 0 0 48px rgba(168, 85, 247, 0.65); }
+    }
+    .title-glow { animation: pulseGlow 3s infinite ease-in-out; }
+
+    @keyframes warningPulse {
+      0%, 100% { opacity: 0.95; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.03); }
+    }
+    .warning-pulse { animation: warningPulse 0.65s infinite ease-in-out; }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    @keyframes lockSpin {
+      0% { transform: translate(-50%, -50%) rotate(45deg) scale(1); }
+      50% { transform: translate(-50%, -50%) rotate(45deg) scale(1.1); }
+      100% { transform: translate(-50%, -50%) rotate(45deg) scale(1); }
+    }
+    .lock-reticle {
+      animation: lockSpin 1.1s infinite ease-in-out;
+    }
+    .floating-popup {
+      position: fixed;
+      pointer-events: none;
+      transform: translate(-50%, -50%);
+      transition: opacity 0.15s ease-out;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92);
+      white-space: nowrap;
+      font-family: 'Orbitron', sans-serif;
+      font-weight: 800;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body class="relative text-white">
+
+  <!-- Full-viewport 3D WebGL canvas mount -->
+  <div id="webglContainer"></div>
+
+  <!-- 3D-Projected Target Lock-On Diamond & Floating Combat Popups Layer -->
+  <div id="spatialHudLayer" class="pointer-events-none fixed inset-0 z-10 overflow-hidden">
+    <div id="targetLockBox" class="hidden fixed w-10 h-10 border-2 border-cyan-300/90 rounded-md shadow-[0_0_14px_rgba(34,211,238,0.65)] lock-reticle">
+      <div id="targetLockDist" class="absolute -bottom-5 left-1/2 -translate-x-1/2 -rotate-45 font-display text-[9px] font-bold text-cyan-200 tracking-wider">LOCK</div>
+    </div>
+    <div id="floatingPopupsContainer" class="fixed inset-0"></div>
+  </div>
+
+  <!-- Boss/danger edge vignette -->
+  <div id="warningVignette" class="pointer-events-none fixed inset-0 z-10 opacity-0 transition-opacity duration-300" style="background: radial-gradient(circle, transparent 45%, rgba(225, 29, 72, 0.48) 100%);"></div>
+
+  <!-- Top HUD Overlay -->
+  <div id="hud" class="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col gap-2 p-3 sm:p-5 transition-opacity duration-300 opacity-0">
+    <div class="flex items-start justify-between gap-2 max-w-5xl mx-auto w-full">
+      <!-- Score, Gems, Nova & Flight Maneuvers -->
+      <div class="flex flex-col gap-1.5">
+        <div class="flex items-center gap-2 sm:gap-2.5 bg-slate-950/75 border border-slate-700/60 backdrop-blur-md px-3 sm:px-3.5 py-1.5 rounded-2xl shadow-lg">
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold leading-none">Score</div>
+            <div id="hudScore" class="font-display text-base sm:text-2xl font-bold text-white tracking-wide leading-tight">0</div>
+          </div>
+          <div class="h-7 w-px bg-slate-700/70 mx-0.5"></div>
+          <div class="flex items-center gap-1.5">
+            <svg class="w-4 h-4 sm:w-5 sm:h-5 text-cyan-400" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2L3 9l9 13 9-13-9-7zm0 3.3L17.4 9 12 18.2 6.6 9 12 5.3z"/>
+            </svg>
+            <div>
+              <div class="text-[10px] uppercase tracking-wider text-cyan-300/80 font-semibold leading-none">Gems</div>
+              <div id="hudDiamonds" class="font-display text-sm sm:text-lg font-bold text-cyan-300 leading-tight">0</div>
+            </div>
+          </div>
+          <div class="h-7 w-px bg-slate-700/70 mx-0.5"></div>
+          <button id="btnNova" type="button" disabled class="pointer-events-auto px-2.5 py-1 rounded-xl border border-indigo-400/40 bg-slate-900/80 text-[10px] font-display font-bold uppercase tracking-wider text-slate-400 transition cursor-not-allowed">
+            Nova <span id="hudNovaPct">0%</span>
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5">
+          <div id="comboBadge" class="flex items-center gap-1.5 bg-gradient-to-r from-fuchsia-600/90 to-indigo-600/90 border border-fuchsia-400/50 px-3 py-1 rounded-full shadow-md transition-all duration-200 scale-90 opacity-0">
+            <span id="hudCombo" class="font-display text-xs sm:text-sm font-black text-white">x2 COMBO</span>
+            <div class="w-12 h-1.5 bg-black/40 rounded-full overflow-hidden">
+              <div id="comboTimerBar" class="h-full bg-amber-300 rounded-full" style="width: 100%"></div>
+            </div>
+          </div>
+          <button id="btnEvade" type="button" class="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/75 hover:bg-slate-800/90 border border-sky-400/40 text-[10px] font-display font-bold uppercase tracking-wider text-sky-300 shadow transition active:scale-95 cursor-pointer">
+            <span>Roll</span>
+            <span id="hudEvadeStatus" class="text-emerald-400">RDY</span>
+          </button>
+          <button id="btnBoost" type="button" class="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/75 hover:bg-slate-800/90 border border-amber-400/40 text-[10px] font-display font-bold uppercase tracking-wider text-amber-300 shadow transition active:scale-95 cursor-pointer">
+            <span>Boost</span>
+            <div class="w-9 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+              <div id="hudBoostBar" class="h-full bg-amber-400 rounded-full" style="width: 100%"></div>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Desktop Sector Progress -->
+      <div id="sectorProgressWrap" class="hidden sm:flex flex-col items-center gap-1 bg-slate-950/75 border border-slate-700/60 backdrop-blur-md px-4 py-1.5 rounded-2xl shadow-lg min-w-[235px]">
+        <div class="flex items-center justify-between w-full text-[10px] font-bold uppercase tracking-wider">
+          <span id="hudSectorLabel" class="text-sky-300 font-display">Sector 1: Outer Belt</span>
+          <span id="hudSectorPct" class="text-slate-400">0%</span>
+        </div>
+        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden p-0.5">
+          <div id="hudSectorBar" class="h-full rounded-full bg-gradient-to-r from-sky-400 via-indigo-400 to-fuchsia-400 transition-all duration-150" style="width: 0%"></div>
+        </div>
+        <div class="flex items-center justify-between w-full text-[9px] font-display text-slate-400 tracking-wider">
+          <span id="hudAltitude">ALT +0m • PITCH +0°</span>
+          <span>WASD / DRAG • SHIFT ROLL • B BOOST</span>
+        </div>
+      </div>
+
+      <!-- Shield & Utility Buttons -->
+      <div class="flex items-center gap-2 sm:gap-3">
+        <div class="bg-slate-950/80 border border-slate-700/65 backdrop-blur-md px-3 py-1.5 rounded-2xl shadow-lg flex flex-col gap-1 min-w-[92px] sm:min-w-[130px]">
+          <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider">
+            <span class="text-emerald-400">Shield</span>
+            <span id="hudShieldText" class="text-slate-300">100%</span>
+          </div>
+          <div class="w-full h-2 sm:h-2.5 bg-slate-800 rounded-full overflow-hidden p-0.5">
+            <div id="hudShieldBar" class="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-150" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <button id="btnMute" type="button" aria-label="Toggle Sound" class="pointer-events-auto w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-slate-950/80 hover:bg-slate-800/90 border border-slate-700/70 backdrop-blur-md flex items-center justify-center text-slate-200 shadow-lg active:scale-95 transition cursor-pointer">
+          <svg id="iconSoundOn" class="w-5 h-5 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+          </svg>
+          <svg id="iconSoundOff" class="w-5 h-5 text-rose-400 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+
+        <button id="btnPause" type="button" aria-label="Pause Game" class="pointer-events-auto w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-slate-950/80 hover:bg-slate-800/90 border border-slate-700/70 backdrop-blur-md flex items-center justify-center text-slate-200 shadow-lg active:scale-95 transition cursor-pointer">
+          <svg id="iconPause" class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="6" y="4" width="4" height="16" rx="1.5"></rect>
+            <rect x="14" y="4" width="4" height="16" rx="1.5"></rect>
+          </svg>
+          <svg id="iconPlay" class="w-5 h-5 hidden text-emerald-400" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="6 4 20 12 6 20 6 4"></polygon>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Sector Bar -->
+    <div id="mobileSectorWrap" class="flex sm:hidden items-center gap-2 bg-slate-950/80 border border-slate-700/65 backdrop-blur-md px-3 py-1 rounded-xl max-w-5xl mx-auto w-full">
+      <span id="mobileSectorLabel" class="text-[10px] font-display font-bold text-sky-300 uppercase whitespace-nowrap">Sector 1</span>
+      <div class="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+        <div id="mobileSectorBar" class="h-full rounded-full bg-gradient-to-r from-sky-400 to-fuchsia-400 transition-all duration-150" style="width: 0%"></div>
+      </div>
+      <span id="mobileSectorPct" class="text-[10px] font-bold text-slate-400">0%</span>
+    </div>
+
+    <!-- Boss Health Bar -->
+    <div id="bossHud" class="hidden flex-col gap-1 bg-slate-950/85 border border-rose-500/60 backdrop-blur-md px-4 py-2 rounded-2xl max-w-xl mx-auto w-full">
+      <div class="flex items-center justify-between text-xs font-display font-bold tracking-wider">
+        <span id="bossNameLabel" class="text-rose-400 uppercase">AEGIS GOLIATH</span>
+        <span id="bossPhaseLabel" class="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-200 border border-rose-400/30">PHASE 1</span>
+      </div>
+      <div class="relative w-full h-3 bg-slate-900 rounded-full overflow-hidden p-0.5 border border-rose-900/70">
+        <div id="bossHpBar" class="h-full rounded-full bg-gradient-to-r from-rose-600 via-rose-500 to-amber-400 transition-all duration-100" style="width: 100%"></div>
+      </div>
+    </div>
+
+    <!-- Active Power-up Pills -->
+    <div id="powerupHud" class="flex items-center justify-center gap-2 max-w-5xl mx-auto w-full"></div>
+  </div>
+
+  <!-- Center Event Banner -->
+  <div id="eventBanner" class="pointer-events-none fixed inset-0 z-20 flex items-center justify-center p-4 opacity-0 transition-all duration-300 scale-95">
+    <div id="eventBannerCard" class="px-6 py-4 sm:px-10 sm:py-5 rounded-3xl bg-slate-950/85 border border-sky-400/40 backdrop-blur-md text-center shadow-2xl max-w-md w-full">
+      <div id="eventBannerSub" class="text-xs sm:text-sm font-display font-bold tracking-[0.25em] text-sky-400 uppercase">ENTERING</div>
+      <div id="eventBannerTitle" class="font-display text-2xl sm:text-4xl font-black text-white tracking-wide mt-1">SECTOR 1</div>
+      <div id="eventBannerDesc" class="text-xs sm:text-sm text-slate-300 mt-1.5">Outer Asteroid Belt</div>
+    </div>
+  </div>
+
+  <!-- Start Screen -->
+  <div id="startScreen" class="fixed inset-0 z-30 flex items-end sm:items-center justify-center p-4 bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent">
+    <div class="glass-panel max-w-md w-full rounded-3xl p-5 sm:p-7 text-center flex flex-col items-center gap-4">
+      <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/30 text-cyan-300 text-xs font-bold tracking-widest uppercase">
+        3D WebGL Space Combat
+      </div>
+      <div>
+        <h1 class="font-display text-4xl sm:text-5xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-b from-white via-cyan-100 to-sky-400 title-glow leading-none">
+          STAR<br/>DRIFTER 3D
+        </h1>
+        <p class="text-slate-300 text-xs sm:text-sm mt-2">
+          Pilot across full 3D space, barrel-roll through asteroid storms, customize your starfighter, and defeat sector dreadnoughts.
+        </p>
+      </div>
+      <div id="startBestScoreWrap" class="inline-flex items-center gap-2 px-4 py-1.5 rounded-2xl bg-amber-500/15 border border-amber-400/30 text-amber-300 text-xs sm:text-sm font-semibold">
+        <span>Best:</span>
+        <span id="startBestScore" class="font-display font-bold">0</span>
+        <span class="text-slate-500">•</span>
+        <span class="text-cyan-300">Gems Bank: <span id="startTotalGems" class="font-display font-bold">0</span></span>
+      </div>
+      <div class="w-full flex flex-col sm:flex-row gap-2.5">
+        <button id="btnOpenHangar" type="button" class="hangar-btn flex-1 py-3.5 px-4 rounded-2xl font-display text-sm sm:text-base font-black tracking-wider text-white uppercase cursor-pointer">
+          Hangar
+        </button>
+        <button id="btnStart" type="button" class="arcade-btn flex-[1.4] py-3.5 px-5 rounded-2xl font-display text-base sm:text-lg font-black tracking-wider text-slate-950 uppercase cursor-pointer">
+          Launch
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3D Ship Hangar Screen -->
+  <div id="hangarScreen" class="fixed inset-0 z-30 hidden flex-col justify-between p-3 sm:p-6 pointer-events-none">
+    <div class="flex items-center justify-between gap-2 max-w-5xl mx-auto w-full pointer-events-auto">
+      <div class="glass-panel px-4 py-2.5 rounded-2xl">
+        <div class="text-[10px] uppercase tracking-widest text-purple-300 font-bold">Orbital Drydock</div>
+        <div class="font-display text-base sm:text-xl font-black text-white tracking-wide">SHIP CUSTOMIZATION</div>
+      </div>
+      <div class="glass-panel px-3.5 py-2 rounded-2xl flex items-center gap-2">
+        <svg class="w-4 h-4 text-cyan-400" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 2L3 9l9 13 9-13-9-7zm0 3.3L17.4 9 12 18.2 6.6 9 12 5.3z"/>
+        </svg>
+        <span class="text-[11px] uppercase tracking-wider text-slate-400 font-bold">Gems</span>
+        <span id="hangarGemsBank" class="font-display text-sm font-black text-cyan-300">0</span>
+      </div>
+    </div>
+
+    <div class="glass-panel max-w-2xl mx-auto w-full rounded-3xl p-4 sm:p-5 pointer-events-auto flex flex-col gap-3 max-h-[54vh] overflow-y-auto no-scrollbar">
+      <div class="grid grid-cols-3 gap-2 bg-slate-900/75 border border-slate-800/80 px-3 py-2 rounded-2xl">
+        <div>
+          <div class="flex justify-between text-[10px] font-display font-bold uppercase tracking-wider text-sky-300 mb-1">
+            <span>Agility</span><span id="statAgilityVal">88</span>
+          </div>
+          <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+            <div id="statAgilityBar" class="h-full bg-sky-400 rounded-full transition-all duration-200" style="width: 88%"></div>
+          </div>
+        </div>
+        <div>
+          <div class="flex justify-between text-[10px] font-display font-bold uppercase tracking-wider text-amber-300 mb-1">
+            <span>Firepower</span><span id="statFireVal">74</span>
+          </div>
+          <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+            <div id="statFireBar" class="h-full bg-amber-400 rounded-full transition-all duration-200" style="width: 74%"></div>
+          </div>
+        </div>
+        <div>
+          <div class="flex justify-between text-[10px] font-display font-bold uppercase tracking-wider text-emerald-300 mb-1">
+            <span>Hull</span><span id="statHullVal">72</span>
+          </div>
+          <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+            <div id="statHullBar" class="h-full bg-emerald-400 rounded-full transition-all duration-200" style="width: 72%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-4 gap-1.5 bg-slate-900/90 p-1.5 rounded-2xl border border-slate-800">
+        <button type="button" data-tab="chassis" class="hangar-tab active py-2 px-2 rounded-xl font-display text-[11px] sm:text-xs font-bold uppercase tracking-wider bg-sky-500 text-slate-950 transition cursor-pointer">Chassis</button>
+        <button type="button" data-tab="livery" class="hangar-tab py-2 px-2 rounded-xl font-display text-[11px] sm:text-xs font-bold uppercase tracking-wider text-slate-300 hover:text-white transition cursor-pointer">Paint</button>
+        <button type="button" data-tab="wings" class="hangar-tab py-2 px-2 rounded-xl font-display text-[11px] sm:text-xs font-bold uppercase tracking-wider text-slate-300 hover:text-white transition cursor-pointer">Loadout</button>
+        <button type="button" data-tab="core" class="hangar-tab py-2 px-2 rounded-xl font-display text-[11px] sm:text-xs font-bold uppercase tracking-wider text-slate-300 hover:text-white transition cursor-pointer">Plasma</button>
+      </div>
+      <div id="hangarOptionsContainer" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+      <div class="flex items-center justify-between gap-3 pt-1 border-t border-slate-800/80">
+        <button id="btnHangarBack" type="button" class="px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-display text-xs sm:text-sm font-bold uppercase tracking-wider transition cursor-pointer">← Menu</button>
+        <button id="btnHangarLaunch" type="button" class="arcade-btn flex-1 sm:flex-initial sm:px-8 py-3 rounded-2xl font-display text-sm sm:text-base font-black tracking-wider text-slate-950 uppercase cursor-pointer">Save & Launch →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause Screen + Upgrade Test Lab -->
+  <div id="pauseScreen" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm">
+    <div class="glass-panel max-w-sm w-full rounded-3xl p-6 text-center flex flex-col items-center gap-3.5">
+      <h2 class="font-display text-2xl font-black tracking-wide text-white">PAUSED</h2>
+      <div class="w-full bg-slate-900/85 border border-slate-800 rounded-2xl p-3 flex flex-col gap-2">
+        <div class="text-[10px] font-display uppercase tracking-widest text-cyan-300 font-bold">Upgrade Test Lab</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="btnTestWeapons" type="button" class="py-2 px-2.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/40 text-indigo-200 text-[11px] font-semibold transition cursor-pointer">Triple + Pierce + Nova</button>
+          <button id="btnTestSquad" type="button" class="py-2 px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-amber-200 text-[11px] font-semibold transition cursor-pointer">Spawn Bomber & Stalker</button>
+        </div>
+        <button id="btnTestBoss" type="button" class="w-full py-2 px-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 text-[11px] font-semibold transition cursor-pointer">Jump to Sector Boss Battle</button>
+      </div>
+      <button id="btnResume" type="button" class="arcade-btn w-full py-3.5 rounded-2xl font-display text-base font-black tracking-wider text-slate-950 uppercase cursor-pointer">Resume</button>
+      <button id="btnRestartFromPause" type="button" class="w-full py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm transition cursor-pointer">Restart Run</button>
+    </div>
+  </div>
+
+  <!-- Game Over Screen -->
+  <div id="gameOverScreen" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md">
+    <div class="glass-panel max-w-md w-full rounded-3xl p-6 sm:p-8 text-center flex flex-col items-center gap-5">
+      <div id="newRecordBadge" class="hidden px-3.5 py-1 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 text-xs font-extrabold tracking-widest uppercase">New High Score!</div>
+      <div>
+        <h2 class="font-display text-3xl sm:text-4xl font-black text-rose-400 tracking-wide">SHIP DESTROYED</h2>
+        <p class="text-slate-400 text-xs sm:text-sm mt-1">Hull integrity compromised in deep space.</p>
+      </div>
+      <div class="w-full grid grid-cols-2 gap-2.5 text-left">
+        <div class="bg-slate-900/80 border border-slate-800 p-3.5 rounded-2xl col-span-2 flex items-center justify-between">
+          <div>
+            <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Final Score</div>
+            <div id="finalScore" class="font-display text-2xl sm:text-3xl font-black text-white">0</div>
+          </div>
+          <div class="text-right">
+            <div class="text-[11px] uppercase tracking-wider text-amber-400/80 font-semibold">Best Score</div>
+            <div id="finalBestScore" class="font-display text-lg sm:text-xl font-bold text-amber-300">0</div>
+          </div>
+        </div>
+        <div class="bg-slate-900/80 border border-slate-800 p-3 rounded-2xl">
+          <div class="text-[11px] uppercase tracking-wider text-sky-400/80 font-semibold">Sector Reached</div>
+          <div id="finalSector" class="font-display text-xl font-bold text-sky-300 mt-0.5">Sector 1</div>
+        </div>
+        <div class="bg-slate-900/80 border border-slate-800 p-3 rounded-2xl">
+          <div class="text-[11px] uppercase tracking-wider text-cyan-400/80 font-semibold">Diamonds</div>
+          <div id="finalDiamonds" class="font-display text-xl font-bold text-cyan-300 mt-0.5">0</div>
+        </div>
+      </div>
+      <div class="w-full flex flex-col sm:flex-row gap-2.5">
+        <button id="btnGameOverHangar" type="button" class="hangar-btn flex-1 py-3.5 rounded-2xl font-display text-sm font-black tracking-wider text-white uppercase cursor-pointer">Hangar</button>
+        <button id="btnPlayAgain" type="button" class="arcade-btn flex-[1.5] py-3.5 rounded-2xl font-display text-base font-black tracking-wider text-slate-950 uppercase cursor-pointer">Play Again</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // Safe storage wrapper with in-memory fallback for sandboxed iframes
+  const memoryStorage = new Map();
+  function readStorage(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch (e) {
+      return memoryStorage.has(key) ? memoryStorage.get(key) : null;
+    }
+  }
+  function writeStorage(key, val) {
+    try {
+      window.localStorage.setItem(key, String(val));
+    } catch (e) {
+      memoryStorage.set(key, String(val));
+    }
+  }
+
+  function disposeObject3D(obj) {
+    if (!obj) return;
+    obj.traverse(child => {
+      if (child.geometry && typeof child.geometry.dispose === 'function') {
+        child.geometry.dispose();
+      }
+      if (child.material) {
+        if (Array.isArray(child.material)) {
+          child.material.forEach(m => m && typeof m.dispose === 'function' && m.dispose());
+        } else if (typeof child.material.dispose === 'function') {
+          child.material.dispose();
+        }
+      }
+    });
+  }
+
+  // Guarded portal SDK wrapper
+  const portalSdk = {
+    sdk: null,
+    inGameplay: false,
+    init() {
+      const cg = window.CrazyGames && window.CrazyGames.SDK;
+      if (!cg) return;
+      this.sdk = cg;
+      try { cg.game.loadingStart(); } catch (e) {}
+    },
+    loadingDone() {
+      if (!this.sdk) return;
+      try { this.sdk.game.loadingStop(); } catch (e) {}
+    },
+    startGameplay() {
+      if (!this.sdk || this.inGameplay) return;
+      this.inGameplay = true;
+      try { this.sdk.game.gameplayStart(); } catch (e) {}
+    },
+    stopGameplay() {
+      if (!this.sdk || !this.inGameplay) return;
+      this.inGameplay = false;
+      try { this.sdk.game.gameplayStop(); } catch (e) {}
+    },
+    happytime() {
+      if (!this.sdk) return;
+      try { this.sdk.game.happytime(); } catch (e) {}
+    }
+  };
+  portalSdk.init();
+
+  // Procedural Web Audio Synthesizer (zero external audio URLs)
+  class SoundEngine {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+      this.masterGain = null;
+    }
+    init() {
+      try {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            this.ctx = new AudioCtx();
+            this.masterGain = this.ctx.createGain();
+            this.masterGain.gain.value = this.muted ? 0 : 0.28;
+            this.masterGain.connect(this.ctx.destination);
+          }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      } catch (e) {}
+    }
+    toggleMute() {
+      this.muted = !this.muted;
+      if (this.masterGain && this.ctx) {
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.28, this.ctx.currentTime, 0.02);
+      }
+      return this.muted;
+    }
+    tone(type, f1, f2, dur, vol = 0.16) {
+      if (this.muted || !this.ctx || !this.masterGain) return;
+      try {
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(f1, now);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, f2), now + dur);
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + dur + 0.01);
+      } catch (e) {}
+    }
+    playUiClick() { this.tone('sine', 660, 980, 0.065, 0.14); }
+    playLaser(mode) { this.tone(mode === 'pierce' ? 'square' : mode === 'triple' ? 'sawtooth' : 'triangle', mode === 'pierce' ? 1150 : 860, 150, 0.1, 0.13); }
+    playMissile() { this.tone('sawtooth', 420, 960, 0.16, 0.12); }
+    playBoost() { this.tone('sine', 180, 460, 0.25, 0.14); }
+    playEnemyLaser() { this.tone('square', 360, 110, 0.13, 0.08); }
+    playEvade() { this.tone('sine', 280, 720, 0.22, 0.18); }
+    playNova() { this.tone('sawtooth', 150, 740, 0.45, 0.25); }
+    playPowerup() { this.tone('triangle', 440, 880, 0.18, 0.18); }
+    playDiamond() { this.tone('sine', 620, 1120, 0.14, 0.16); }
+    playHit() { this.tone('sawtooth', 165, 48, 0.2, 0.28); }
+    playExplosion(large = false) { this.tone('sawtooth', large ? 130 : 190, 38, large ? 0.45 : 0.2, large ? 0.3 : 0.18); }
+    playBossWarning() { this.tone('sawtooth', 220, 420, 0.35, 0.2); }
+    playSectorClear() { this.tone('triangle', 520, 1040, 0.35, 0.2); }
+  }
+  const audio = new SoundEngine();
+
+  // Ship customization catalog & saved configuration
+  const CUSTOM_CATALOG = {
+    chassis: [
+      { id: 'viper', name: 'Viper Interceptor', tag: 'Agile Delta', agility: 88, firepower: 74, hull: 72, speedMult: 1.05, shieldBonus: 0 },
+      { id: 'aegis', name: 'Aegis Vanguard', tag: 'Heavy Gunship', agility: 68, firepower: 84, hull: 96, speedMult: 0.94, shieldBonus: 25 },
+      { id: 'phantom', name: 'Phantom Dart', tag: 'Forward Blade', agility: 96, firepower: 78, hull: 68, speedMult: 1.12, shieldBonus: -5 },
+      { id: 'nova', name: 'Nova Cruiser', tag: 'Twin Hull', agility: 78, firepower: 88, hull: 86, speedMult: 1.0, shieldBonus: 15 }
+    ],
+    livery: [
+      { id: 'cobalt', name: 'Cobalt Valkyrie', primary: 0xe2e8f0, secondary: 0x0284c7, accent: 0x38bdf8, swatch: '#0284c7' },
+      { id: 'crimson', name: 'Crimson Nova', primary: 0x881337, secondary: 0xf59e0b, accent: 0xfde047, swatch: '#dc2626' },
+      { id: 'solaris', name: 'Solaris Gold', primary: 0x1e293b, secondary: 0xeab308, accent: 0xfef08a, swatch: '#eab308' },
+      { id: 'venom', name: 'Emerald Venom', primary: 0x0f172a, secondary: 0x10b981, accent: 0x6ee7b7, swatch: '#10b981' },
+      { id: 'stealth', name: 'Phantom Stealth', primary: 0x18181b, secondary: 0x7e22ce, accent: 0xd8b4fe, swatch: '#7e22ce' }
+    ],
+    wings: [
+      { id: 'boosters', name: 'Ion Boosters', tag: 'Twin Pods', agilityBonus: 8, fireBonus: 0, hullBonus: 0, missiles: false },
+      { id: 'railguns', name: 'Railgun Pods', tag: 'Homing Missiles', agilityBonus: -2, fireBonus: 16, hullBonus: 4, missiles: true },
+      { id: 'fins', name: 'Plasma Fins', tag: 'Angled Blades', agilityBonus: 10, fireBonus: 4, hullBonus: 2, missiles: false },
+      { id: 'quad', name: 'Quad Nozzles', tag: '4x + Missiles', agilityBonus: 6, fireBonus: 12, hullBonus: 0, missiles: true }
+    ],
+    core: [
+      { id: 'cyan', name: 'Cyan Plasma', hex: 0x22d3ee, css: '#22d3ee' },
+      { id: 'ruby', name: 'Crimson Ruby', hex: 0xf43f5e, css: '#f43f5e' },
+      { id: 'emerald', name: 'Emerald Volt', hex: 0x34d399, css: '#34d399' },
+      { id: 'amber', name: 'Solar Amber', hex: 0xfbbf24, css: '#fbbf24' },
+      { id: 'violet', name: 'Ultraviolet', hex: 0xc084fc, css: '#c084fc' }
+    ]
+  };
+
+  let shipConfig = { chassis: 'viper', livery: 'cobalt', wings: 'boosters', core: 'cyan' };
+  try {
+    const saved = JSON.parse(readStorage('star_drifter_3d_ship_v1') || 'null');
+    if (saved) shipConfig = { ...shipConfig, ...saved };
+  } catch (e) {}
+
+  function saveShipConfig() { writeStorage('star_drifter_3d_ship_v1', JSON.stringify(shipConfig)); }
+  function getCoreObj() { return CUSTOM_CATALOG.core.find(c => c.id === shipConfig.core) || CUSTOM_CATALOG.core[0]; }
+  function getShipStats() {
+    const ch = CUSTOM_CATALOG.chassis.find(c => c.id === shipConfig.chassis) || CUSTOM_CATALOG.chassis[0];
+    const wg = CUSTOM_CATALOG.wings.find(w => w.id === shipConfig.wings) || CUSTOM_CATALOG.wings[0];
+    return {
+      agility: Math.min(100, Math.max(40, ch.agility + wg.agilityBonus)),
+      firepower: Math.min(100, Math.max(40, ch.firepower + wg.fireBonus)),
+      hull: Math.min(100, Math.max(40, ch.hull + wg.hullBonus)),
+      speedMult: ch.speedMult,
+      shieldBonus: ch.shieldBonus,
+      hasMissiles: wg.missiles
+    };
+  }
+
+  // Sector definitions
+  const SECTORS = [
+    {
+      num: 1, name: 'Outer Belt', subtitle: 'Ringed Gas Giant Orbit', duration: 28,
+      bgHex: 0x030612, fogHex: 0x050a1c,
+      nebulaA: '#0c4a6e', nebulaB: '#312e81',
+      planetA: '#0284c7', planetB: '#bae6fd', planetC: '#0369a1',
+      atmoHex: 0x38bdf8, ringHex: 0x7dd3fc,
+      rockColor: 0x78716c, rockEmissive: 0x1c1917,
+      bossName: 'AEGIS GOLIATH', bossHp: 110
+    },
+    {
+      num: 2, name: 'Crimson Nebula', subtitle: 'Volcanic Binary & Stalker Zone', duration: 34,
+      bgHex: 0x120308, fogHex: 0x1f0610,
+      nebulaA: '#881337', nebulaB: '#7c2d12',
+      planetA: '#9f1239', planetB: '#fb923c', planetC: '#4c0519',
+      atmoHex: 0xf43f5e, ringHex: 0xfdba74,
+      rockColor: 0x9a3412, rockEmissive: 0x431407,
+      bossName: 'VALKYRIE TWIN-CORE', bossHp: 165
+    },
+    {
+      num: 3, name: 'Ion Storm', subtitle: 'Emerald Pulsar & Plasma Field', duration: 40,
+      bgHex: 0x021014, fogHex: 0x041d24,
+      nebulaA: '#0f766e', nebulaB: '#1e1b4b',
+      planetA: '#0d9488', planetB: '#99f6e4', planetC: '#115e59',
+      atmoHex: 0x2dd4bf, ringHex: 0x5eead4,
+      rockColor: 0x475569, rockEmissive: 0x0f766e,
+      bossName: 'TEMPEST DREADNOUGHT', bossHp: 220
+    }
+  ];
+
+  function getSectorConfig(sectorNum) {
+    const idx = (sectorNum - 1) % SECTORS.length;
+    const loop = Math.floor((sectorNum - 1) / SECTORS.length);
+    const base = SECTORS[idx];
+    return { ...base, num: sectorNum, name: loop > 0 ? `${base.name} +${loop}` : base.name, bossHp: Math.round(base.bossHp * Math.pow(1.4, loop)) };
+  }
+
+  // Three.js Scene, Chase Camera & DPR-capped Renderer (max 1.5)
+  const container = document.getElementById('webglContainer');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x030612);
+  scene.fog = new THREE.FogExp2(0x050a1c, 0.0042);
+
+  const BASE_FOV = 64;
+  const camera = new THREE.PerspectiveCamera(BASE_FOV, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.1, 400);
+  camera.position.set(0, 3.8, 16.5);
+  camera.lookAt(0, 0.4, -18);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.22;
+  container.appendChild(renderer.domElement);
+
+  const hemiLight = new THREE.HemisphereLight(0xbae6fd, 0x1e1b4b, 0.85);
+  scene.add(hemiLight);
+
+  const sunLight = new THREE.DirectionalLight(0xfff7ed, 1.75);
+  sunLight.position.set(32, 42, 24);
+  scene.add(sunLight);
+
+  const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.15);
+  rimLight.position.set(-28, 14, -36);
+  scene.add(rimLight);
+
+  const thrusterLight = new THREE.PointLight(0x22d3ee, 2.2, 18, 1.6);
+  scene.add(thrusterLight);
+
+  // Procedural textures for metallic panels, craters, sky dome, and gas giant
+  function createHullPanelTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = '#525252';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 256; i += 32) {
+      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+    }
+    ctx.fillStyle = '#9a9a9a';
+    for (let y = 8; y < 256; y += 32) {
+      for (let x = 8; x < 256; x += 32) {
+        ctx.fillRect(x, y, 2, 2);
+        ctx.fillRect(x + 16, y + 16, 2, 2);
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    return tex;
+  }
+  const hullBumpTex = createHullPanelTexture();
+
+  function createAsteroidBumpTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#7a7a7a';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 42; i++) {
+      const x = Math.random() * 256;
+      const y = Math.random() * 256;
+      const r = 6 + Math.random() * 22;
+      const grad = ctx.createRadialGradient(x, y, r * 0.15, x, y, r);
+      grad.addColorStop(0, '#2a2a2a');
+      grad.addColorStop(0.75, '#4d4d4d');
+      grad.addColorStop(0.92, '#b5b5b5');
+      grad.addColorStop(1, '#7a7a7a');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+  }
+  const rockBumpTex = createAsteroidBumpTexture();
+
+  // Milky Way & Nebula Sky Dome + Reflection EnvMap
+  const skyCanvas = document.createElement('canvas');
+  skyCanvas.width = 1024;
+  skyCanvas.height = 512;
+  const skyCtx = skyCanvas.getContext('2d');
+  const skyTexture = new THREE.CanvasTexture(skyCanvas);
+  skyTexture.mapping = THREE.EquirectangularReflectionMapping;
+  scene.environment = skyTexture;
+
+  const skyDome = new THREE.Mesh(
+    new THREE.SphereGeometry(280, 32, 20),
+    new THREE.MeshBasicMaterial({ map: skyTexture, side: THREE.BackSide, depthWrite: false, fog: false })
+  );
+  scene.add(skyDome);
+
+  function regenerateCosmicSky(cfg) {
+    const w = skyCanvas.width, h = skyCanvas.height;
+    const bgGrad = skyCtx.createLinearGradient(0, 0, 0, h);
+    bgGrad.addColorStop(0, '#02040a');
+    bgGrad.addColorStop(0.5, '#070d20');
+    bgGrad.addColorStop(1, '#020308');
+    skyCtx.fillStyle = bgGrad;
+    skyCtx.fillRect(0, 0, w, h);
+
+    skyCtx.save();
+    skyCtx.translate(w * 0.5, h * 0.45);
+    skyCtx.rotate(-0.24);
+    const bandGrad = skyCtx.createLinearGradient(0, -120, 0, 120);
+    bandGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    bandGrad.addColorStop(0.3, cfg.nebulaA + '66');
+    bandGrad.addColorStop(0.5, cfg.nebulaB + '99');
+    bandGrad.addColorStop(0.7, cfg.nebulaA + '66');
+    bandGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    skyCtx.fillStyle = bandGrad;
+    skyCtx.fillRect(-w, -130, w * 2, 260);
+
+    for (let i = 0; i < 20; i++) {
+      const nx = (Math.random() - 0.5) * w * 1.1;
+      const ny = (Math.random() - 0.5) * 150;
+      const nr = 55 + Math.random() * 115;
+      const g = skyCtx.createRadialGradient(nx, ny, 4, nx, ny, nr);
+      g.addColorStop(0, (i % 2 === 0 ? cfg.nebulaA : cfg.nebulaB) + '55');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      skyCtx.fillStyle = g;
+      skyCtx.beginPath();
+      skyCtx.arc(nx, ny, nr, 0, Math.PI * 2);
+      skyCtx.fill();
+    }
+    skyCtx.restore();
+
+    for (let i = 0; i < 1500; i++) {
+      const sx = Math.random() * w;
+      const sy = Math.random() * h;
+      const sr = Math.random() < 0.85 ? 0.7 + Math.random() * 0.9 : 1.5 + Math.random() * 1.2;
+      const alpha = 0.5 + Math.random() * 0.5;
+      skyCtx.fillStyle = i % 7 === 0 ? `rgba(186,230,253,${alpha})` : i % 11 === 0 ? `rgba(254,240,138,${alpha})` : `rgba(255,255,255,${alpha})`;
+      skyCtx.beginPath();
+      skyCtx.arc(sx, sy, sr, 0, Math.PI * 2);
+      skyCtx.fill();
+    }
+    skyTexture.needsUpdate = true;
+  }
+
+  // Banded Gas Giant + Fresnel Rim Glow + Tilted Rings
+  const planetCanvas = document.createElement('canvas');
+  planetCanvas.width = 512;
+  planetCanvas.height = 256;
+  const planetCtx = planetCanvas.getContext('2d');
+  const planetTexture = new THREE.CanvasTexture(planetCanvas);
+
+  function regeneratePlanetTexture(cfg) {
+    const w = planetCanvas.width, h = planetCanvas.height;
+    const grad = planetCtx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, cfg.planetC);
+    grad.addColorStop(0.22, cfg.planetA);
+    grad.addColorStop(0.38, cfg.planetB);
+    grad.addColorStop(0.52, cfg.planetA);
+    grad.addColorStop(0.68, cfg.planetC);
+    grad.addColorStop(0.84, cfg.planetB);
+    grad.addColorStop(1, cfg.planetC);
+    planetCtx.fillStyle = grad;
+    planetCtx.fillRect(0, 0, w, h);
+
+    for (let y = 0; y < h; y += 6) {
+      planetCtx.fillStyle = y % 12 === 0 ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.13)';
+      planetCtx.fillRect(0, y, w, 3);
+    }
+    planetCtx.fillStyle = 'rgba(255,255,255,0.18)';
+    planetCtx.beginPath();
+    planetCtx.ellipse(w * 0.62, h * 0.58, 36, 14, 0, 0, Math.PI * 2);
+    planetCtx.fill();
+    planetTexture.needsUpdate = true;
+  }
+
+  const planetSystem = new THREE.Group();
+  planetSystem.position.set(40, 14, -155);
+  scene.add(planetSystem);
+
+  const planetMat = new THREE.MeshStandardMaterial({
+    map: planetTexture,
+    roughness: 0.72,
+    metalness: 0.08
+  });
+  const sectorPlanet = new THREE.Mesh(new THREE.SphereGeometry(30, 36, 28), planetMat);
+  planetSystem.add(sectorPlanet);
+
+  const atmoMat = new THREE.ShaderMaterial({
+    uniforms: { glowColor: { value: new THREE.Color(0x38bdf8) } },
+    vertexShader: `
+      varying vec3 vNormal;
+      varying vec3 vViewPos;
+      void main() {
+        vNormal = normalize(normalMatrix * normal);
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = -mvPos.xyz;
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 glowColor;
+      varying vec3 vNormal;
+      varying vec3 vViewPos;
+      void main() {
+        vec3 viewDir = normalize(vViewPos);
+        float fresnel = pow(1.0 - abs(dot(vNormal, viewDir)), 3.2);
+        gl_FragColor = vec4(glowColor, fresnel * 0.85);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide,
+    depthWrite: false
+  });
+  const planetAtmosphere = new THREE.Mesh(new THREE.SphereGeometry(31.8, 32, 24), atmoMat);
+  planetSystem.add(planetAtmosphere);
+
+  const ringCanvas = document.createElement('canvas');
+  ringCanvas.width = 256; ringCanvas.height = 32;
+  const rCtx = ringCanvas.getContext('2d');
+  const rGrad = rCtx.createLinearGradient(0, 0, 256, 0);
+  rGrad.addColorStop(0, 'rgba(255,255,255,0)');
+  rGrad.addColorStop(0.2, 'rgba(255,255,255,0.55)');
+  rGrad.addColorStop(0.35, 'rgba(255,255,255,0.12)');
+  rGrad.addColorStop(0.55, 'rgba(255,255,255,0.75)');
+  rGrad.addColorStop(0.75, 'rgba(255,255,255,0.35)');
+  rGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  rCtx.fillStyle = rGrad;
+  rCtx.fillRect(0, 0, 256, 32);
+  const ringTex = new THREE.CanvasTexture(ringCanvas);
+
+  const planetRingMat = new THREE.MeshBasicMaterial({
+    map: ringTex,
+    color: 0x7dd3fc,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false
+  });
+  const ringGeo = new THREE.RingGeometry(38, 58, 48);
+  const rPos = ringGeo.attributes.position;
+  const rUv = ringGeo.attributes.uv;
+  for (let i = 0; i < rPos.count; i++) {
+    const vx = rPos.getX(i), vy = rPos.getY(i);
+    const dist = Math.hypot(vx, vy);
+    rUv.setXY(i, (dist - 38) / 20, 0.5);
+  }
+  const planetRing = new THREE.Mesh(ringGeo, planetRingMat);
+  planetRing.rotation.x = Math.PI * 0.42;
+  planetRing.rotation.y = -0.24;
+  planetSystem.add(planetRing);
+
+  const moonMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(6.2, 20, 16),
+    new THREE.MeshStandardMaterial({ color: 0x94a3b8, bumpMap: rockBumpTex, bumpScale: 0.35, roughness: 0.9 })
+  );
+  moonMesh.position.set(-44, -10, -110);
+  scene.add(moonMesh);
+
+  const sunFlareCanvas = document.createElement('canvas');
+  sunFlareCanvas.width = 256; sunFlareCanvas.height = 256;
+  const sfCtx = sunFlareCanvas.getContext('2d');
+  const sfGrad = sfCtx.createRadialGradient(128, 128, 4, 128, 128, 126);
+  sfGrad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  sfGrad.addColorStop(0.18, 'rgba(186, 230, 253, 0.78)');
+  sfGrad.addColorStop(0.45, 'rgba(56, 189, 248, 0.24)');
+  sfGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  sfCtx.fillStyle = sfGrad;
+  sfCtx.fillRect(0, 0, 256, 256);
+  sfCtx.fillStyle = 'rgba(224, 242, 254, 0.45)';
+  sfCtx.fillRect(8, 125, 240, 6);
+  sfCtx.fillRect(125, 28, 6, 200);
+  const sunFlareTex = new THREE.CanvasTexture(sunFlareCanvas);
+  const sunFlareSprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: sunFlareTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.85 })
+  );
+  sunFlareSprite.position.set(-60, 32, -185);
+  sunFlareSprite.scale.set(66, 66, 1);
+  scene.add(sunFlareSprite);
+
+  const orbitalStations = [];
+  const stationMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.35, bumpMap: hullBumpTex, bumpScale: 0.04 });
+  const stationBeaconMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  for (let i = 0; i < 3; i++) {
+    const stGroup = new THREE.Group();
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(8.5 + i * 2.2, 0.42, 8, 28), stationMat);
+    const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 20, 8), stationMat);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), stationBeaconMat);
+    beacon.position.y = 10;
+    stGroup.add(ring, spine, beacon);
+    stGroup.position.set((i % 2 === 0 ? -1 : 1) * (34 + i * 12), 12 - i * 9, -70 - i * 50);
+    stGroup.rotation.set(0.35, 0.5 * i, 0.25);
+    scene.add(stGroup);
+    orbitalStations.push({ group: stGroup, rotSpeed: (i % 2 === 0 ? 1 : -1) * 0.14 });
+  }
+
+  // Hangar drydock gantry rings
+  const drydockGroup = new THREE.Group();
+  const drydockRing = new THREE.Mesh(
+    new THREE.TorusGeometry(3.8, 0.12, 10, 48),
+    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.9, roughness: 0.25 })
+  );
+  drydockRing.rotation.x = Math.PI / 2;
+  const holoRing = new THREE.Mesh(
+    new THREE.TorusGeometry(3.55, 0.03, 8, 48),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 })
+  );
+  holoRing.rotation.x = Math.PI / 2;
+  drydockGroup.add(drydockRing, holoRing);
+  drydockGroup.position.set(0, -0.55, 0);
+  drydockGroup.visible = false;
+  scene.add(drydockGroup);
+
+  // Depth grid, warp speed streaks & 3D starfield
+  const gridHelper = new THREE.GridHelper(140, 28, 0x38bdf8, 0x0f172a);
+  gridHelper.position.set(0, -10.5, -45);
+  gridHelper.material.transparent = true;
+  gridHelper.material.opacity = 0.22;
+  scene.add(gridHelper);
+
+  const streakCount = 120;
+  const streakPositions = new Float32Array(streakCount * 6);
+  const streakMeta = [];
+  for (let i = 0; i < streakCount; i++) {
+    const sx = (Math.random() - 0.5) * 65;
+    const sy = -10 + Math.random() * 26;
+    const sz = -130 + Math.random() * 155;
+    const len = 1.6 + Math.random() * 3.4;
+    streakMeta.push({ x: sx, y: sy, z: sz, len, speedMult: 0.8 + Math.random() * 0.6 });
+    const idx = i * 6;
+    streakPositions[idx] = sx; streakPositions[idx + 1] = sy; streakPositions[idx + 2] = sz;
+    streakPositions[idx + 3] = sx; streakPositions[idx + 4] = sy; streakPositions[idx + 5] = sz - len;
+  }
+  const streakGeo = new THREE.BufferGeometry();
+  streakGeo.setAttribute('position', new THREE.BufferAttribute(streakPositions, 3));
+  const streakMat = new THREE.LineBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.38 });
+  const speedStreaks = new THREE.LineSegments(streakGeo, streakMat);
+  scene.add(speedStreaks);
+
+  const starCount = 550;
+  const starGeo = new THREE.BufferGeometry();
+  const starPositions = new Float32Array(starCount * 3);
+  for (let i = 0; i < starCount; i++) {
+    starPositions[i * 3] = (Math.random() - 0.5) * 140;
+    starPositions[i * 3 + 1] = -14 + Math.random() * 48;
+    starPositions[i * 3 + 2] = -180 + Math.random() * 210;
+  }
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+  const starField = new THREE.Points(
+    starGeo,
+    new THREE.PointsMaterial({ size: 0.45, color: 0xe2e8f0, transparent: true, opacity: 0.85, depthWrite: false })
+  );
+  scene.add(starField);
+
+  // Forward 3D targeting reticle & banking wingtip trails
+  const reticleGroup = new THREE.Group();
+  const reticleRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.95, 1.12, 24),
+    new THREE.MeshBasicMaterial({ color: 0x22d3ee, side: THREE.DoubleSide, transparent: true, opacity: 0.45, depthWrite: false })
+  );
+  const reticleDot = new THREE.Mesh(
+    new THREE.CircleGeometry(0.11, 12),
+    new THREE.MeshBasicMaterial({ color: 0x22d3ee, side: THREE.DoubleSide, transparent: true, opacity: 0.75, depthWrite: false })
+  );
+  reticleGroup.add(reticleRing, reticleDot);
+  reticleGroup.visible = false;
+  scene.add(reticleGroup);
+
+  const TRAIL_POINTS = 22;
+  function createWingTrail(colorHex) {
+    const positions = new Float32Array(TRAIL_POINTS * 3);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.45 });
+    const line = new THREE.Line(geo, mat);
+    line.frustumCulled = false;
+    scene.add(line);
+    return { line, geo, mat, history: [] };
+  }
+  const wingTrails = [createWingTrail(0x38bdf8), createWingTrail(0x38bdf8)];
+
+  function resetWingTrails() {
+    wingTrails.forEach(t => {
+      t.history.length = 0;
+      t.line.visible = false;
+    });
+  }
+
+  // 3-Axis flight volume bounds
+  const PLAY_Y_MIN = -5.5;
+  const PLAY_Y_MAX = 6.5;
+  const PLAY_Z_MIN = -6.0;
+  const PLAY_Z_MAX = 14.5;
+  let playBoundX = 13.5;
+
+  function updatePlayBounds() {
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    playBoundX = Math.max(9.0, Math.min(21.5, 13.5 * aspect));
+  }
+  updatePlayBounds();
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    updatePlayBounds();
+  });
+
+  // 3D-to-2D projection & floating popup helpers
+  const projVec = new THREE.Vector3();
+  function projectToScreen(x, y, z) {
+    projVec.set(x, y, z).project(camera);
+    if (projVec.z > 1) return null;
+    const sx = (projVec.x * 0.5 + 0.5) * window.innerWidth;
+    const sy = (-projVec.y * 0.5 + 0.5) * window.innerHeight;
+    if (sx < -60 || sx > window.innerWidth + 60 || sy < -60 || sy > window.innerHeight + 60) return null;
+    return { x: sx, y: sy };
+  }
+
+  const popupsContainer = document.getElementById('floatingPopupsContainer');
+  const STORAGE_KEY = 'star_drifter_best_score_v1';
+  const GEMS_BANK_KEY = 'star_drifter_total_gems_v1';
+  let highScore = parseInt(readStorage(STORAGE_KEY) || '0', 10) || 0;
+  let totalGemsBank = parseInt(readStorage(GEMS_BANK_KEY) || '0', 10) || 0;
+
+  const GAME_MODE = { MENU: 'MENU', HANGAR: 'HANGAR', PLAYING: 'PLAYING', PAUSED: 'PAUSED', GAMEOVER: 'GAMEOVER' };
+
+  const state = {
+    mode: GAME_MODE.MENU,
+    previousModeBeforeHangar: GAME_MODE.MENU,
+    score: 0,
+    diamonds: 0,
+    novaCharge: 0,
+    combo: 1,
+    comboTimer: 0,
+    maxComboTime: 3.6,
+    sectorNum: 1,
+    sectorConfig: getSectorConfig(1),
+    sectorProgress: 0,
+    sectorState: 'WAVE',
+    sectorStateTimer: 0,
+    warpSpeedMult: 1,
+    difficulty: 1,
+    hitStopTimer: 0,
+    shakeTime: 0,
+    shakeIntensity: 0,
+    shipMeshObj: null,
+    lockedTarget: null,
+    player: {
+      x: 0, y: 0, z: 9.5,
+      vx: 0, vy: 0, vz: 0,
+      radius: 1.55, speed: 26.5,
+      roll: 0, pitch: 0, yaw: 0,
+      shield: 100, maxShield: 100, shieldFlash: 0,
+      boostFuel: 100, isBoosting: false,
+      invulnTimer: 0,
+      evadeTimer: 0, evadeCooldown: 0, evadeDir: 1,
+      fireCooldown: 0, missileCooldown: 0.8, baseFireRate: 0.16,
+      tripleTimer: 0, rapidTimer: 0, pierceTimer: 0, magnetTimer: 0,
+      thrusterPhase: 0
+    },
+    hangarOrbit: { yaw: 0.65, pitch: 0.28, dragging: false, lastX: 0, lastY: 0 },
+    boss: null,
+    lasers: [],
+    missiles: [],
+    enemyLasers: [],
+    asteroids: [],
+    debrisChunks: [],
+    gems: [],
+    enemies: [],
+    powerups: [],
+    particles: [],
+    shockwaves: [],
+    popups: [],
+    timers: { asteroidSpawn: 0.5, gemSpawn: 1.1, enemySpawn: 2.5, powerupSpawn: 9.0 },
+    keys: {},
+    pointer: { active: false, targetX: 0, targetY: 0, lastTapTime: 0 }
+  };
+
+  function spawnFloatingPopup(x, y, z, text, color = '#38bdf8') {
+    if (state.popups.length >= 16) {
+      const oldest = state.popups.shift();
+      if (oldest && oldest.el) oldest.el.remove();
+    }
+    const scr = projectToScreen(x, y, z);
+    if (!scr) return;
+    const el = document.createElement('div');
+    el.className = 'floating-popup';
+    el.style.color = color;
+    el.style.left = `${scr.x}px`;
+    el.style.top = `${scr.y}px`;
+    el.textContent = text;
+    popupsContainer.appendChild(el);
+    state.popups.push({ el, x, y, z, vy: 2.2, life: 0.75, maxLife: 0.75 });
+  }
+
+  function clearFloatingPopups() {
+    state.popups.forEach(pop => pop.el.remove());
+    state.popups = [];
+  }
+
+  function buildCustomSpaceship(cfg) {
+    const livery = CUSTOM_CATALOG.livery.find(l => l.id === cfg.livery) || CUSTOM_CATALOG.livery[0];
+    const core = CUSTOM_CATALOG.core.find(c => c.id === cfg.core) || CUSTOM_CATALOG.core[0];
+    const root = new THREE.Group();
+    const thrusterCones = [];
+    const wingLights = [];
+
+    const matPrimary = new THREE.MeshStandardMaterial({
+      color: livery.primary,
+      bumpMap: hullBumpTex,
+      bumpScale: 0.035,
+      metalness: 0.78,
+      roughness: 0.24
+    });
+    const matSecondary = new THREE.MeshStandardMaterial({
+      color: livery.secondary,
+      bumpMap: hullBumpTex,
+      bumpScale: 0.025,
+      metalness: 0.72,
+      roughness: 0.28
+    });
+    const matDarkMetal = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      metalness: 0.85,
+      roughness: 0.32
+    });
+    const matAccent = new THREE.MeshStandardMaterial({
+      color: livery.accent,
+      emissive: livery.accent,
+      emissiveIntensity: 0.45,
+      metalness: 0.5,
+      roughness: 0.2
+    });
+    const matCanopy = new THREE.MeshStandardMaterial({
+      color: 0x090d16,
+      emissive: core.hex,
+      emissiveIntensity: 0.38,
+      metalness: 0.95,
+      roughness: 0.06
+    });
+    const matOuterPlasma = new THREE.MeshBasicMaterial({
+      color: core.hex,
+      transparent: true,
+      opacity: 0.82
+    });
+    const matInnerPlasma = new THREE.MeshBasicMaterial({
+      color: 0xffffff
+    });
+
+    function addThruster(x, y, z, scale = 1) {
+      const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.26 * scale, 0.31 * scale, 0.48 * scale, 14), matDarkMetal);
+      housing.rotation.x = Math.PI / 2;
+      housing.position.set(x, y, z - 0.1 * scale);
+      root.add(housing);
+
+      const glowRing = new THREE.Mesh(new THREE.TorusGeometry(0.22 * scale, 0.035 * scale, 8, 16), matOuterPlasma);
+      glowRing.position.set(x, y, z + 0.14 * scale);
+      root.add(glowRing);
+
+      const outerGeo = new THREE.ConeGeometry(0.23 * scale, 1.75 * scale, 12);
+      outerGeo.translate(0, -0.87 * scale, 0);
+      outerGeo.rotateX(-Math.PI / 2);
+      const outerFlame = new THREE.Mesh(outerGeo, matOuterPlasma);
+      outerFlame.position.set(x, y, z + 0.14 * scale);
+      root.add(outerFlame);
+
+      const innerGeo = new THREE.ConeGeometry(0.11 * scale, 1.05 * scale, 10);
+      innerGeo.translate(0, -0.52 * scale, 0);
+      innerGeo.rotateX(-Math.PI / 2);
+      const innerFlame = new THREE.Mesh(innerGeo, matInnerPlasma);
+      innerFlame.position.set(x, y, z + 0.14 * scale);
+      root.add(innerFlame);
+
+      thrusterCones.push(outerFlame, innerFlame);
+    }
+
+    function addWingtipStrobes(spanX, y, z) {
+      const portMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+      const stbdMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
+      const port = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), portMat);
+      port.position.set(-spanX, y, z);
+      const stbd = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), stbdMat);
+      stbd.position.set(spanX, y, z);
+      root.add(port, stbd);
+      wingLights.push(port, stbd);
+    }
+
+    function createSweptWing(span, rootChord, tipChord, sweepBack, thickness, mat) {
+      const shape = new THREE.Shape();
+      shape.moveTo(0, -rootChord * 0.5);
+      shape.lineTo(span, -tipChord * 0.5 + sweepBack);
+      shape.lineTo(span, tipChord * 0.5 + sweepBack);
+      shape.lineTo(0, rootChord * 0.5);
+      shape.closePath();
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.03, bevelSegments: 2 });
+      geo.rotateX(Math.PI / 2);
+      return new THREE.Mesh(geo, mat);
+    }
+
+    if (cfg.chassis === 'aegis') {
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.52, 3.0), matPrimary);
+      hull.position.set(0, 0, 0.05);
+      root.add(hull);
+
+      const prow = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.35, 4), matSecondary);
+      prow.rotation.x = -Math.PI / 2;
+      prow.rotation.y = Math.PI / 4;
+      prow.scale.set(1.15, 1, 0.48);
+      prow.position.set(0, 0, -2.05);
+      root.add(prow);
+
+      [-1, 1].forEach(dir => {
+        const wing = createSweptWing(2.35, 1.5, 0.65, 0.55, 0.11, matSecondary);
+        wing.scale.x = dir;
+        wing.position.set(dir * 0.55, 0.04, 0.35);
+        root.add(wing);
+
+        const intake = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.36, 1.6), matDarkMetal);
+        intake.position.set(dir * 0.78, -0.04, 0.1);
+        root.add(intake);
+      });
+
+      addThruster(-0.46, 0.02, 1.62, 0.95);
+      addThruster(0.46, 0.02, 1.62, 0.95);
+      addWingtipStrobes(2.88, 0.04, 0.9);
+    } else if (cfg.chassis === 'phantom') {
+      const fuselage = new THREE.Mesh(new THREE.ConeGeometry(0.66, 3.9, 6), matPrimary);
+      fuselage.rotation.x = -Math.PI / 2;
+      fuselage.scale.set(1.05, 1, 0.42);
+      fuselage.position.set(0, 0, -0.25);
+      root.add(fuselage);
+
+      [-1, 1].forEach(dir => {
+        const blade = createSweptWing(2.2, 1.25, 0.42, -0.65, 0.08, matSecondary);
+        blade.scale.x = dir;
+        blade.position.set(dir * 0.35, 0.02, 0.55);
+        root.add(blade);
+      });
+
+      const dorsalFin = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.58, 1.15), matAccent);
+      dorsalFin.position.set(0, 0.36, 0.85);
+      root.add(dorsalFin);
+
+      addThruster(0, 0, 1.72, 1.22);
+      addWingtipStrobes(2.52, 0.02, -0.1);
+    } else if (cfg.chassis === 'nova') {
+      [-0.78, 0.78].forEach(bx => {
+        const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.34, 3.35, 10), matPrimary);
+        boom.rotation.x = -Math.PI / 2;
+        boom.position.set(bx, 0, -0.05);
+        root.add(boom);
+
+        const noseCone = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.75, 10), matAccent);
+        noseCone.rotation.x = -Math.PI / 2;
+        noseCone.position.set(bx, 0, -2.08);
+        root.add(noseCone);
+
+        addThruster(bx, 0, 1.66, 0.95);
+      });
+
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.32, 1.4), matSecondary);
+      bridge.position.set(0, 0.04, 0.15);
+      root.add(bridge);
+
+      [-1, 1].forEach(dir => {
+        const outerWing = createSweptWing(1.45, 1.1, 0.45, 0.45, 0.08, matSecondary);
+        outerWing.scale.x = dir;
+        outerWing.position.set(dir * 0.95, 0.02, 0.35);
+        root.add(outerWing);
+      });
+      addWingtipStrobes(2.38, 0.02, 0.8);
+    } else {
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.58, 3.1, 8), matPrimary);
+      nose.rotation.x = -Math.PI / 2;
+      nose.scale.set(1.05, 1, 0.5);
+      nose.position.set(0, 0.02, -0.55);
+      root.add(nose);
+
+      const aftBody = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.42, 1.55), matDarkMetal);
+      aftBody.position.set(0, 0, 0.72);
+      root.add(aftBody);
+
+      [-1, 1].forEach(dir => {
+        const wing = createSweptWing(2.15, 1.45, 0.48, 0.65, 0.09, matSecondary);
+        wing.scale.x = dir;
+        wing.position.set(dir * 0.42, 0.02, 0.25);
+        root.add(wing);
+
+        const strake = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 1.35), matPrimary);
+        strake.position.set(dir * 0.62, 0.04, 0.15);
+        root.add(strake);
+      });
+
+      addThruster(-0.32, 0, 1.52, 0.92);
+      addThruster(0.32, 0, 1.52, 0.92);
+      addWingtipStrobes(2.55, 0.02, 0.9);
+    }
+
+    if (cfg.wings === 'boosters' || cfg.wings === 'quad') {
+      [-1.55, 1.55].forEach(wx => addThruster(wx, 0.05, 1.22, 0.72));
+    } else if (cfg.wings === 'railguns') {
+      [-1.45, 1.45].forEach(wx => {
+        const housing = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.95), matDarkMetal);
+        housing.position.set(wx, 0.06, -0.15);
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 1.85, 10), matAccent);
+        barrel.rotation.x = -Math.PI / 2;
+        barrel.position.set(wx, 0.06, -1.05);
+        root.add(housing, barrel);
+      });
+    } else if (cfg.wings === 'fins') {
+      [-1.85, 1.85].forEach((wx, idx) => {
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.82, 1.05), matAccent);
+        fin.position.set(wx, 0.32, 0.62);
+        fin.rotation.z = (idx === 0 ? 1 : -1) * 0.42;
+        root.add(fin);
+      });
+    }
+
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.35, 16, 12), matCanopy);
+    canopy.scale.set(0.84, 0.56, 2.15);
+    canopy.position.set(0, 0.25, -0.22);
+    root.add(canopy);
+
+    const pilotGlow = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), matOuterPlasma);
+    pilotGlow.position.set(0, 0.22, -0.25);
+    root.add(pilotGlow);
+
+    const shieldMat = new THREE.MeshBasicMaterial({
+      color: core.hex,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false
+    });
+    const shieldSphere = new THREE.Mesh(new THREE.IcosahedronGeometry(2.35, 1), shieldMat);
+    root.add(shieldSphere);
+
+    return { root, thrusterCones, wingLights, shieldSphere, shieldMat, coreHex: core.hex, wingSpan: cfg.chassis === 'aegis' ? 2.8 : 2.4 };
+  }
+
+  function rebuildPlayerShipMesh() {
+    if (state.shipMeshObj) {
+      scene.remove(state.shipMeshObj.root);
+      disposeObject3D(state.shipMeshObj.root);
+    }
+    state.shipMeshObj = buildCustomSpaceship(shipConfig);
+    state.shipMeshObj.root.position.set(state.player.x, state.player.y, state.player.z);
+    scene.add(state.shipMeshObj.root);
+    thrusterLight.color.setHex(state.shipMeshObj.coreHex);
+    reticleRing.material.color.setHex(state.shipMeshObj.coreHex);
+    reticleDot.material.color.setHex(state.shipMeshObj.coreHex);
+    wingTrails.forEach(t => t.mat.color.setHex(state.shipMeshObj.coreHex));
+    resetWingTrails();
+  }
+  rebuildPlayerShipMesh();
+
+  function applySectorTheme(cfg) {
+    state.sectorConfig = cfg;
+    scene.background.setHex(cfg.bgHex);
+    scene.fog.color.setHex(cfg.fogHex);
+    regenerateCosmicSky(cfg);
+    regeneratePlanetTexture(cfg);
+    atmoMat.uniforms.glowColor.value.setHex(cfg.atmoHex);
+    planetRingMat.color.setHex(cfg.ringHex);
+  }
+  applySectorTheme(state.sectorConfig);
+
+  function addNovaCharge(amount) {
+    state.novaCharge = Math.min(100, Math.max(0, state.novaCharge + amount));
+  }
+
+  const debrisGeo = new THREE.TetrahedronGeometry(0.32, 0);
+  function spawnDebrisChunks(x, y, z, colorHex, count = 5) {
+    for (let i = 0; i < count && state.debrisChunks.length < 48; i++) {
+      const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.6, metalness: 0.4 });
+      const mesh = new THREE.Mesh(debrisGeo, mat);
+      mesh.position.set(x, y, z);
+      scene.add(mesh);
+      state.debrisChunks.push({
+        mesh, mat,
+        vx: (Math.random() - 0.5) * 16,
+        vy: (Math.random() - 0.3) * 14,
+        vz: (Math.random() - 0.5) * 16,
+        rx: (Math.random() - 0.5) * 12,
+        ry: (Math.random() - 0.5) * 12,
+        life: 0.65
+      });
+    }
+  }
+
+  function createDisplacedRockGeometry(radius, detail = 1) {
+    const geo = new THREE.IcosahedronGeometry(radius, detail);
+    const pos = geo.attributes.position;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      const n = 0.82 + 0.26 * Math.abs(Math.sin(v.x * 2.9 + v.y * 2.1) * Math.cos(v.z * 2.5));
+      v.multiplyScalar(n);
+      pos.setXYZ(i, v.x, v.y, v.z);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  function spawnAsteroid(customX, customY, customZ, customSize) {
+    if (state.asteroids.length >= 16) return;
+    const sizeTier = customSize || (Math.random() < 0.25 ? 'large' : Math.random() < 0.65 ? 'medium' : 'small');
+    const radius = sizeTier === 'large' ? 2.4 : sizeTier === 'medium' ? 1.5 : 0.9;
+    const hp = sizeTier === 'large' ? 4 : sizeTier === 'medium' ? 2 : 1;
+    const x = customX !== undefined ? customX : (Math.random() * 2 - 1) * (playBoundX - radius);
+    const y = customY !== undefined ? customY : PLAY_Y_MIN + 0.6 + Math.random() * (PLAY_Y_MAX - PLAY_Y_MIN - 1.2);
+    const z = customZ !== undefined ? customZ : -72 - Math.random() * 10;
+    const mat = new THREE.MeshStandardMaterial({
+      color: state.sectorConfig.rockColor,
+      emissive: state.sectorConfig.rockEmissive,
+      emissiveIntensity: 0.35,
+      bumpMap: rockBumpTex,
+      bumpScale: 0.14,
+      roughness: 0.86,
+      metalness: 0.12
+    });
+    const mesh = new THREE.Mesh(createDisplacedRockGeometry(radius, 1), mat);
+    mesh.position.set(x, y, z);
+    scene.add(mesh);
+
+    state.asteroids.push({
+      mesh, mat, x, y, z,
+      vx: customX !== undefined ? (Math.random() - 0.5) * 9 : (Math.random() - 0.5) * 3.8,
+      vy: (Math.random() - 0.5) * 2.2,
+      vz: (16 + Math.random() * 9) * (1 + (state.difficulty - 1) * 0.13),
+      radius, sizeTier, hp,
+      rotVel: { x: (Math.random() - 0.5) * 2.5, y: (Math.random() - 0.5) * 2.5, z: (Math.random() - 0.5) * 2.5 }
+    });
+  }
+
+  function spawnDiamond(x, y, z, burst = false) {
+    if (state.gems.length >= 24) return;
+    const isRare = Math.random() < 0.24;
+    const color = isRare ? 0xe879f9 : 0x22d3ee;
+    const radius = isRare ? 0.95 : 0.75;
+    const group = new THREE.Group();
+    const gemMesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(radius, 0),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.65, metalness: 0.3, roughness: 0.15, flatShading: true })
+    );
+    gemMesh.scale.set(0.85, 1.35, 0.85);
+    const haloRing = new THREE.Mesh(
+      new THREE.TorusGeometry(radius * 1.35, 0.04, 6, 18),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55 })
+    );
+    group.add(gemMesh, haloRing);
+    const spawnX = x !== undefined ? x : (Math.random() * 2 - 1) * (playBoundX - 1.5);
+    const spawnY = y !== undefined ? y : PLAY_Y_MIN + 0.8 + Math.random() * (PLAY_Y_MAX - PLAY_Y_MIN - 1.6);
+    const spawnZ = z !== undefined ? z : -68;
+    group.position.set(spawnX, spawnY, spawnZ);
+    scene.add(group);
+    state.gems.push({
+      group, haloRing, x: spawnX, y: spawnY, z: spawnZ,
+      vx: burst ? (Math.random() - 0.5) * 11 : (Math.random() - 0.5) * 1.5,
+      vy: burst ? (Math.random() - 0.5) * 7 : 0,
+      vz: burst ? -5 + Math.random() * 7 : 16 + Math.random() * 4,
+      radius, isRare, value: isRare ? 250 : 100, phase: Math.random() * Math.PI * 2
+    });
+  }
+
+  function spawnEnemy(forcedType) {
+    if (state.enemies.length >= 8) return;
+    const sec = state.sectorNum;
+    const roll = Math.random();
+    let type = forcedType || 'interceptor';
+    if (!forcedType) {
+      if (sec >= 2 && roll < 0.24) type = 'stalker';
+      else if (sec >= 2 && roll < 0.46) type = 'bomber';
+      else if (roll < 0.68) type = 'cruiser';
+      else if (roll < 0.85) type = 'zigzag';
+    }
+
+    const radiusMap = { cruiser: 1.65, bomber: 1.5, stalker: 1.3, zigzag: 1.2, interceptor: 1.2 };
+    const hpMap = { cruiser: 5, bomber: 4, stalker: 3, zigzag: 2, interceptor: 2 };
+    const colorMap = { cruiser: 0x9f1239, bomber: 0xc2410c, stalker: 0x0f766e, zigzag: 0xb45309, interceptor: 0xbe123c };
+    const trimMap = { cruiser: 0xfb7185, bomber: 0xfdba74, stalker: 0x5eead4, zigzag: 0xfde047, interceptor: 0xfde047 };
+
+    const radius = radiusMap[type];
+    const x = (Math.random() * 2 - 1) * (playBoundX - 2.5);
+    const y = PLAY_Y_MIN + 1.0 + Math.random() * (PLAY_Y_MAX - PLAY_Y_MIN - 2.0);
+    const z = -70;
+    const origColor = colorMap[type];
+    const group = new THREE.Group();
+    const hullMat = new THREE.MeshStandardMaterial({
+      color: origColor,
+      emissive: origColor,
+      emissiveIntensity: 0.25,
+      bumpMap: hullBumpTex,
+      bumpScale: 0.03,
+      metalness: 0.72,
+      roughness: 0.28
+    });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.35 });
+
+    const body = new THREE.Mesh(
+      type === 'bomber' ? new THREE.DodecahedronGeometry(radius * 0.88, 1) : new THREE.ConeGeometry(radius * 0.75, radius * 2.4, 6),
+      hullMat
+    );
+    if (type !== 'bomber') {
+      body.rotation.x = Math.PI / 2;
+      body.scale.set(1.2, 1, 0.48);
+    }
+    group.add(body);
+
+    if (type !== 'bomber') {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(radius * 2.2, 0.12, radius * 0.85), darkMat);
+      wing.position.set(0, 0, -0.15);
+      group.add(wing);
+    }
+
+    const coreMesh = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.32, 10, 10), new THREE.MeshBasicMaterial({ color: trimMap[type] }));
+    coreMesh.position.set(0, 0.22, 0.35);
+    group.add(coreMesh);
+    group.position.set(x, y, z);
+    scene.add(group);
+
+    state.enemies.push({
+      type, group, hullMat, coreMesh, origColor, trimColor: trimMap[type],
+      x, y, z, startX: x, startY: y, vx: 0, vy: 0,
+      vz: type === 'bomber' ? 12.0 : type === 'stalker' ? 18.0 : type === 'zigzag' ? 17.5 : 15.0,
+      radius, hp: hpMap[type], flashTimer: 0,
+      wavePhase: Math.random() * Math.PI * 2,
+      waveAmp: type === 'zigzag' ? 5.2 : type === 'stalker' ? 6.0 : 3.6,
+      waveFreq: type === 'zigzag' ? 3.4 : type === 'stalker' ? 4.0 : 2.1,
+      fireTimer: type === 'bomber' ? 1.4 : 1.1 + Math.random() * 0.7,
+      dashCooldown: 1.8,
+      dashTimer: 0,
+      dashDir: 1
+    });
+  }
+
+  function spawnPowerup(x, y, z) {
+    if (state.powerups.length >= 4) return;
+    const types = ['triple', 'rapid', 'pierce', 'shield', 'magnet'];
+    const type = types[Math.floor(Math.random() * types.length)];
+    const colorMap = { triple: 0x38bdf8, rapid: 0xfbbf24, pierce: 0x818cf8, shield: 0x34d399, magnet: 0xe879f9 };
+    const color = colorMap[type];
+    const group = new THREE.Group();
+    group.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.68, 0), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.6, metalness: 0.4, roughness: 0.2 })));
+    const torus = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.1, 8, 20), new THREE.MeshBasicMaterial({ color }));
+    group.add(torus);
+    const spawnX = x !== undefined ? x : (Math.random() * 2 - 1) * (playBoundX - 2);
+    const spawnY = y !== undefined ? y : PLAY_Y_MIN + 1.0 + Math.random() * (PLAY_Y_MAX - PLAY_Y_MIN - 2.0);
+    const spawnZ = z !== undefined ? z : -68;
+    group.position.set(spawnX, spawnY, spawnZ);
+    scene.add(group);
+    state.powerups.push({ group, torus, x: spawnX, y: spawnY, z: spawnZ, vz: 15, radius: 1.25, type });
+  }
+
+  function updateBossHud() {
+    if (!state.boss) return;
+    const pct = Math.max(0, (state.boss.hp / state.boss.maxHp) * 100);
+    document.getElementById('bossHpBar').style.width = `${pct}%`;
+    document.getElementById('bossPhaseLabel').textContent = `PHASE ${state.boss.phase}`;
+  }
+
+  function spawnBoss() {
+    const cfg = state.sectorConfig;
+    const radius = 4.6;
+    const group = new THREE.Group();
+    const hullMat = new THREE.MeshStandardMaterial({
+      color: 0x1e1b4b,
+      emissive: 0x31102f,
+      emissiveIntensity: 0.45,
+      bumpMap: hullBumpTex,
+      bumpScale: 0.04,
+      metalness: 0.82,
+      roughness: 0.24
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0xf43f5e,
+      emissive: 0xe11d48,
+      emissiveIntensity: 0.5,
+      metalness: 0.65,
+      roughness: 0.22
+    });
+
+    group.add(new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.5, 4.8), hullMat));
+    [-1, 1].forEach(side => {
+      const nacelle = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.95, 5.6, 12), hullMat);
+      nacelle.rotation.x = Math.PI / 2;
+      nacelle.position.set(side * 4.2, -0.1, 0.2);
+      group.add(nacelle);
+    });
+    const prow = new THREE.Mesh(new THREE.ConeGeometry(3.5, 3.4, 4), trimMat);
+    prow.rotation.x = Math.PI / 2;
+    prow.rotation.y = Math.PI / 4;
+    prow.scale.set(1.25, 1, 0.44);
+    prow.position.z = 3.4;
+    group.add(prow);
+
+    const turret = new THREE.Group();
+    turret.add(new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.35, 0.85, 12), trimMat));
+    turret.position.set(0, 0.95, 0.5);
+    group.add(turret);
+
+    group.position.set(0, 0.8, -74);
+    scene.add(group);
+
+    state.boss = {
+      name: cfg.bossName, group, hullMat, turret,
+      x: 0, y: 0.8, z: -74, targetZ: -30, radius,
+      hp: cfg.bossHp, maxHp: cfg.bossHp, phase: 1,
+      entering: true, dying: false, deathTimer: 0, explosionTick: 0,
+      movePhase: 0, attackTimer: 1.4, specialTimer: 4.0, flashTimer: 0
+    };
+
+    const bossHud = document.getElementById('bossHud');
+    bossHud.classList.remove('hidden');
+    bossHud.classList.add('flex');
+    document.getElementById('bossNameLabel').textContent = cfg.bossName;
+    updateBossHud();
+  }
+
+  const sharedParticleGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
+  function emitParticles3D(x, y, z, colorHex, count = 10, speed = 13, life = 0.4) {
+    for (let i = 0; i < count && state.particles.length < 140; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 });
+      const mesh = new THREE.Mesh(sharedParticleGeo, mat);
+      mesh.position.set(x, y, z);
+      scene.add(mesh);
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (0.35 + Math.random() * 0.65) * speed;
+      state.particles.push({
+        mesh, mat,
+        vx: Math.cos(ang) * spd,
+        vy: (Math.random() - 0.35) * spd * 0.75,
+        vz: Math.sin(ang) * spd,
+        life, maxLife: life
+      });
+    }
+  }
+
+  function emitShockwave3D(x, y, z, colorHex = 0x38bdf8, maxScale = 6, duration = 0.35) {
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+    const mesh = new THREE.Mesh(new THREE.RingGeometry(0.75, 1.0, 24), mat);
+    mesh.position.set(x, y, z);
+    scene.add(mesh);
+    state.shockwaves.push({ mesh, mat, maxScale, life: duration, maxLife: duration });
+  }
+
+  function triggerShake(intensity = 0.55, duration = 0.18) {
+    state.shakeIntensity = Math.max(state.shakeIntensity, intensity);
+    state.shakeTime = Math.max(state.shakeTime, duration);
+  }
+
+  let bannerTimeout = null;
+  function showEventBanner(sub, title, desc, theme = 'sky', duration = 2200) {
+    const banner = document.getElementById('eventBanner');
+    const card = document.getElementById('eventBannerCard');
+    document.getElementById('eventBannerSub').textContent = sub;
+    document.getElementById('eventBannerTitle').textContent = title;
+    document.getElementById('eventBannerDesc').textContent = desc;
+    card.classList.toggle('warning-pulse', theme === 'danger');
+    banner.classList.remove('opacity-0', 'scale-95');
+    banner.classList.add('opacity-100', 'scale-100');
+    if (bannerTimeout) clearTimeout(bannerTimeout);
+    bannerTimeout = setTimeout(() => {
+      banner.classList.add('opacity-0', 'scale-95');
+      banner.classList.remove('opacity-100', 'scale-100');
+      card.classList.remove('warning-pulse');
+    }, duration);
+  }
+
+  const laserGeo = new THREE.CylinderGeometry(0.1, 0.1, 2.2, 8);
+  laserGeo.rotateX(Math.PI / 2);
+  const missileGeo = new THREE.ConeGeometry(0.16, 0.95, 6);
+  missileGeo.rotateX(-Math.PI / 2);
+
+  function fireHomingMissile() {
+    const p = state.player;
+    const target = state.lockedTarget;
+    if (!target || state.missiles.length >= 6) return;
+    audio.playMissile();
+    const coreHex = getCoreObj().hex;
+    [-1, 1].forEach(side => {
+      const mat = new THREE.MeshBasicMaterial({ color: coreHex });
+      const mesh = new THREE.Mesh(missileGeo, mat);
+      mesh.position.set(p.x + side * 1.4, p.y - 0.1, p.z - 0.8);
+      scene.add(mesh);
+      state.missiles.push({
+        mesh, mat,
+        x: mesh.position.x, y: mesh.position.y, z: mesh.position.z,
+        vx: side * 14, vy: 5 + Math.random() * 4, vz: -28,
+        target, life: 2.4
+      });
+    });
+  }
+
+  function firePlayerWeapons() {
+    const p = state.player;
+    const isTriple = p.tripleTimer > 0;
+    const isPierce = p.pierceTimer > 0;
+    const coreHex = isPierce ? 0x818cf8 : getCoreObj().hex;
+    audio.playLaser(isPierce ? 'pierce' : isTriple ? 'triple' : 'normal');
+    const laserMat = new THREE.MeshBasicMaterial({ color: coreHex });
+    const speed = 68;
+
+    let aimSlopeY = 0;
+    let bestScore = 999;
+    const candidates = [];
+    if (state.boss && !state.boss.dying) candidates.push(state.boss);
+    state.enemies.forEach(e => candidates.push(e));
+    state.asteroids.forEach(a => candidates.push(a));
+
+    for (let i = 0; i < candidates.length; i++) {
+      const t = candidates[i];
+      const dz = p.z - t.z;
+      if (dz > 4 && dz < 75) {
+        const dx = Math.abs(t.x - p.x);
+        const dy = Math.abs(t.y - p.y);
+        if (dx < 3.6 && dy < 4.5 && dx + dy < bestScore) {
+          bestScore = dx + dy;
+          aimSlopeY = (t.y - p.y) / dz;
+        }
+      }
+    }
+
+    const angles = isTriple ? [-0.14, 0, 0.14] : [0];
+    angles.forEach(ang => {
+      const mesh = new THREE.Mesh(laserGeo, laserMat);
+      if (isPierce) mesh.scale.set(1.45, 1.45, 1.35);
+      mesh.position.set(p.x + Math.sin(ang) * 0.9, p.y, p.z - 1.6);
+      mesh.rotation.y = -ang;
+      mesh.rotation.x = Math.atan(aimSlopeY);
+      scene.add(mesh);
+      state.lasers.push({
+        mesh, mat: laserMat,
+        x: mesh.position.x,
+        y: mesh.position.y,
+        z: mesh.position.z,
+        vx: Math.sin(ang) * speed,
+        vy: aimSlopeY * speed,
+        vz: -Math.cos(ang) * speed,
+        pierceLeft: isPierce ? 2 : 0,
+        hitIds: new Set()
+      });
+    });
+  }
+
+  function removeLaserAt(index) {
+    const l = state.lasers[index];
+    if (!l) return;
+    scene.remove(l.mesh);
+    if (l.mat && typeof l.mat.dispose === 'function') l.mat.dispose();
+    state.lasers.splice(index, 1);
+  }
+
+  const enemyBoltGeo = new THREE.SphereGeometry(0.38, 10, 10);
+  const enemyBoltMat = new THREE.MeshBasicMaterial({ color: 0xfb7185 });
+  const mineMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+
+  function spawnEnemyBolt(x, y, z, vx, vy, vz, opts = {}) {
+    const mesh = new THREE.Mesh(enemyBoltGeo, opts.isMine ? mineMat : enemyBoltMat);
+    if (opts.isMine) mesh.scale.setScalar(1.38);
+    mesh.position.set(x, y, z);
+    scene.add(mesh);
+    state.enemyLasers.push({
+      mesh, x, y, z, vx, vy, vz,
+      radius: opts.isMine ? 0.55 : 0.45,
+      splitOnMid: !!opts.splitOnMid,
+      didSplit: false
+    });
+  }
+
+  function updateHud() {
+    document.getElementById('hudScore').textContent = state.score.toLocaleString();
+    document.getElementById('hudDiamonds').textContent = state.diamonds.toLocaleString();
+
+    const novaReady = state.novaCharge >= 100;
+    const btnNova = document.getElementById('btnNova');
+    document.getElementById('hudNovaPct').textContent = novaReady ? 'READY!' : `${Math.floor(state.novaCharge)}%`;
+    btnNova.disabled = !novaReady;
+    btnNova.className = novaReady
+      ? 'pointer-events-auto px-2.5 py-1 rounded-xl border border-indigo-300 bg-gradient-to-r from-indigo-500 to-fuchsia-500 text-[10px] font-display font-black uppercase tracking-wider text-white animate-pulse cursor-pointer'
+      : 'pointer-events-auto px-2.5 py-1 rounded-xl border border-indigo-400/30 bg-slate-900/80 text-[10px] font-display font-bold uppercase tracking-wider text-slate-400 cursor-not-allowed';
+
+    const p = state.player;
+    const evadeStatusEl = document.getElementById('hudEvadeStatus');
+    if (p.evadeCooldown <= 0) {
+      evadeStatusEl.textContent = 'RDY';
+      evadeStatusEl.className = 'text-emerald-400';
+    } else {
+      evadeStatusEl.textContent = `${p.evadeCooldown.toFixed(1)}s`;
+      evadeStatusEl.className = 'text-slate-400';
+    }
+    document.getElementById('hudBoostBar').style.width = `${Math.max(0, Math.min(100, p.boostFuel))}%`;
+
+    const pct = Math.min(100, Math.round((state.sectorProgress / state.sectorConfig.duration) * 100));
+    document.getElementById('hudSectorLabel').textContent = `Sector ${state.sectorNum}: ${state.sectorConfig.name}`;
+    document.getElementById('hudSectorPct').textContent = state.sectorState === 'BOSS' ? 'BOSS' : `${pct}%`;
+    document.getElementById('hudSectorBar').style.width = `${pct}%`;
+    const pitchDeg = Math.round((p.pitch * 180) / Math.PI);
+    document.getElementById('hudAltitude').textContent = `ALT ${p.y >= 0 ? '+' : ''}${(p.y * 10).toFixed(0)}m • PITCH ${pitchDeg >= 0 ? '+' : ''}${pitchDeg}°`;
+    document.getElementById('mobileSectorLabel').textContent = `Sector ${state.sectorNum}`;
+    document.getElementById('mobileSectorPct').textContent = state.sectorState === 'BOSS' ? 'BOSS' : `${pct}%`;
+    document.getElementById('mobileSectorBar').style.width = `${pct}%`;
+
+    const comboBadge = document.getElementById('comboBadge');
+    if (state.combo > 1 && state.comboTimer > 0) {
+      comboBadge.classList.remove('opacity-0', 'scale-90'); comboBadge.classList.add('opacity-100', 'scale-100');
+      document.getElementById('hudCombo').textContent = `x${state.combo} COMBO`;
+      document.getElementById('comboTimerBar').style.width = `${Math.max(0, Math.min(100, (state.comboTimer / state.maxComboTime) * 100))}%`;
+    } else {
+      comboBadge.classList.add('opacity-0', 'scale-90'); comboBadge.classList.remove('opacity-100', 'scale-100');
+    }
+
+    const shieldPct = Math.max(0, Math.round((p.shield / p.maxShield) * 100));
+    document.getElementById('hudShieldText').textContent = `${shieldPct}%`;
+    document.getElementById('hudShieldBar').style.width = `${shieldPct}%`;
+
+    const pills = [];
+    if (p.isBoosting) pills.push(`<span class="px-2.5 py-0.5 rounded-full bg-amber-500/30 border border-amber-300/60 text-amber-200 text-[11px] font-bold">AFTERBURNER 1.5x</span>`);
+    if (p.tripleTimer > 0) pills.push(`<span class="px-2.5 py-0.5 rounded-full bg-sky-500/25 border border-sky-400/50 text-sky-200 text-[11px] font-bold">TRIPLE ${p.tripleTimer.toFixed(1)}s</span>`);
+    if (p.rapidTimer > 0) pills.push(`<span class="px-2.5 py-0.5 rounded-full bg-amber-500/25 border border-amber-400/50 text-amber-200 text-[11px] font-bold">RAPID ${p.rapidTimer.toFixed(1)}s</span>`);
+    if (p.pierceTimer > 0) pills.push(`<span class="px-2.5 py-0.5 rounded-full bg-indigo-500/25 border border-indigo-400/50 text-indigo-200 text-[11px] font-bold">PIERCE ${p.pierceTimer.toFixed(1)}s</span>`);
+    if (p.magnetTimer > 0) pills.push(`<span class="px-2.5 py-0.5 rounded-full bg-fuchsia-500/25 border border-fuchsia-400/50 text-fuchsia-200 text-[11px] font-bold">MAGNET ${p.magnetTimer.toFixed(1)}s</span>`);
+    document.getElementById('powerupHud').innerHTML = pills.join('');
+  }
+
+  function clearActiveCombatEntities() {
+    state.lasers.forEach(l => {
+      scene.remove(l.mesh);
+      if (l.mat && typeof l.mat.dispose === 'function') l.mat.dispose();
+    });
+    state.missiles.forEach(m => { scene.remove(m.mesh); m.mat.dispose(); });
+    state.enemyLasers.forEach(el => scene.remove(el.mesh));
+    state.asteroids.forEach(a => { scene.remove(a.mesh); disposeObject3D(a.mesh); });
+    state.debrisChunks.forEach(d => { scene.remove(d.mesh); d.mat.dispose(); });
+    state.gems.forEach(g => { scene.remove(g.group); disposeObject3D(g.group); });
+    state.enemies.forEach(e => { scene.remove(e.group); disposeObject3D(e.group); });
+    state.powerups.forEach(p => { scene.remove(p.group); disposeObject3D(p.group); });
+    if (state.boss) { scene.remove(state.boss.group); disposeObject3D(state.boss.group); }
+    state.lasers = []; state.missiles = []; state.enemyLasers = []; state.asteroids = [];
+    state.debrisChunks = []; state.gems = []; state.enemies = []; state.powerups = []; state.boss = null;
+    state.lockedTarget = null;
+    document.getElementById('targetLockBox').classList.add('hidden');
+    clearFloatingPopups();
+    resetWingTrails();
+  }
+
+  // Hangar UI & live ship performance stats
+  let currentHangarTab = 'chassis';
+  function updateHangarTelemetry() {
+    const stats = getShipStats();
+    document.getElementById('statAgilityVal').textContent = stats.agility;
+    document.getElementById('statAgilityBar').style.width = `${stats.agility}%`;
+    document.getElementById('statFireVal').textContent = stats.firepower;
+    document.getElementById('statFireBar').style.width = `${stats.firepower}%`;
+    document.getElementById('statHullVal').textContent = stats.hull;
+    document.getElementById('statHullBar').style.width = `${stats.hull}%`;
+    document.getElementById('hangarGemsBank').textContent = totalGemsBank.toLocaleString();
+  }
+
+  function renderHangarOptions() {
+    updateHangarTelemetry();
+    const containerEl = document.getElementById('hangarOptionsContainer');
+    const items = CUSTOM_CATALOG[currentHangarTab] || [];
+    const activeId = shipConfig[currentHangarTab];
+    containerEl.innerHTML = items.map(item => {
+      const selected = item.id === activeId;
+      const border = selected ? 'border-sky-400 bg-sky-500/20' : 'border-slate-700/80 bg-slate-900/75 hover:border-slate-500';
+      const swatch = item.swatch ? `<span class="w-4 h-4 rounded-full border border-white/50" style="background:${item.swatch}"></span>`
+        : item.css ? `<span class="w-4 h-4 rounded-full border border-white/60" style="background:${item.css}"></span>`
+        : item.tag ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold">${item.tag}</span>` : '';
+      return `<button type="button" data-option-id="${item.id}" class="hangar-option-card flex items-center justify-between gap-2 p-3 rounded-2xl border ${border} text-left transition cursor-pointer"><span class="font-display text-xs sm:text-sm font-bold text-white">${item.name}</span>${swatch}</button>`;
+    }).join('');
+
+    containerEl.querySelectorAll('.hangar-option-card').forEach(btn => {
+      btn.addEventListener('click', () => {
+        audio.init();
+        audio.playUiClick();
+        shipConfig[currentHangarTab] = btn.getAttribute('data-option-id');
+        saveShipConfig();
+        rebuildPlayerShipMesh();
+        renderHangarOptions();
+      });
+    });
+  }
+
+  function openHangar(fromMode) {
+    audio.init();
+    audio.playUiClick();
+    portalSdk.stopGameplay();
+    state.previousModeBeforeHangar = fromMode;
+    state.mode = GAME_MODE.HANGAR;
+    clearActiveCombatEntities();
+    reticleGroup.visible = false;
+    drydockGroup.visible = true;
+    state.shipMeshObj.root.position.set(0, 0.4, 0);
+    state.shipMeshObj.root.rotation.set(0, 0, 0);
+    document.getElementById('startScreen').classList.add('hidden');
+    document.getElementById('gameOverScreen').classList.add('hidden');
+    document.getElementById('hud').classList.add('opacity-0');
+    const hangarEl = document.getElementById('hangarScreen');
+    hangarEl.classList.remove('hidden');
+    hangarEl.classList.add('flex');
+    renderHangarOptions();
+  }
+
+  function closeHangarToMenu() {
+    audio.playUiClick();
+    drydockGroup.visible = false;
+    document.getElementById('hangarScreen').classList.add('hidden');
+    document.getElementById('hangarScreen').classList.remove('flex');
+    state.player.x = 0; state.player.y = 0; state.player.z = 9.5;
+    state.shipMeshObj.root.position.set(0, 0, 9.5);
+    state.shipMeshObj.root.rotation.set(0, 0, 0);
+    if (state.previousModeBeforeHangar === GAME_MODE.GAMEOVER) {
+      state.mode = GAME_MODE.GAMEOVER;
+      document.getElementById('gameOverScreen').classList.remove('hidden');
+      document.getElementById('gameOverScreen').classList.add('flex');
+    } else {
+      state.mode = GAME_MODE.MENU;
+      document.getElementById('startScreen').classList.remove('hidden');
+    }
+  }
+
+  function triggerEvadeRoll() {
+    const p = state.player;
+    if (state.mode !== GAME_MODE.PLAYING || p.evadeCooldown > 0 || p.evadeTimer > 0) return;
+    p.evadeTimer = 0.42;
+    p.evadeCooldown = 1.65;
+    p.invulnTimer = Math.max(p.invulnTimer, 0.48);
+    p.evadeDir = (state.keys['ArrowLeft'] || state.keys['KeyA'] || p.roll > 0.08) ? 1 : -1;
+    audio.playEvade();
+    emitShockwave3D(p.x, p.y, p.z, getCoreObj().hex, 3.6, 0.28);
+    spawnFloatingPopup(p.x, p.y + 1.1, p.z, 'BARREL ROLL!', '#38bdf8');
+  }
+
+  function triggerNovaBlast() {
+    if (state.mode !== GAME_MODE.PLAYING || state.novaCharge < 100) return;
+    state.novaCharge = 0;
+    const p = state.player;
+    const coreHex = getCoreObj().hex;
+    audio.playNova();
+    triggerShake(0.85, 0.35);
+    emitShockwave3D(p.x, p.y, p.z - 5, coreHex, 26, 0.55);
+    emitParticles3D(p.x, p.y, p.z - 5, coreHex, 26, 22, 0.6);
+
+    for (let i = state.enemyLasers.length - 1; i >= 0; i--) {
+      const el = state.enemyLasers[i];
+      if (Math.hypot(el.x - p.x, el.y - p.y, el.z - p.z) < 34) {
+        scene.remove(el.mesh);
+        state.enemyLasers.splice(i, 1);
+      }
+    }
+    for (let i = state.enemies.length - 1; i >= 0; i--) {
+      const e = state.enemies[i];
+      if (Math.hypot(e.x - p.x, e.y - p.y, e.z - p.z) < 34) {
+        e.hp -= 5;
+        if (e.hp <= 0) {
+          state.score += 250 * state.combo;
+          emitParticles3D(e.x, e.y, e.z, 0xf43f5e, 12, 14, 0.45);
+          spawnDiamond(e.x, e.y, e.z, true);
+          scene.remove(e.group);
+          disposeObject3D(e.group);
+          state.enemies.splice(i, 1);
+        }
+      }
+    }
+    if (state.boss && !state.boss.dying) {
+      state.boss.hp = Math.max(1, state.boss.hp - 18);
+      state.boss.flashTimer = 0.12;
+      updateBossHud();
+    }
+    updateHud();
+  }
+
+  function startNewGame() {
+    audio.init();
+    clearActiveCombatEntities();
+    rebuildPlayerShipMesh();
+    drydockGroup.visible = false;
+    const stats = getShipStats();
+    state.mode = GAME_MODE.PLAYING;
+    state.score = 0; state.diamonds = 0; state.novaCharge = 0;
+    state.combo = 1; state.comboTimer = 0; state.difficulty = 1; state.hitStopTimer = 0;
+    state.sectorNum = 1;
+    applySectorTheme(getSectorConfig(1));
+    state.sectorProgress = 0; state.sectorState = 'WAVE'; state.sectorStateTimer = 0; state.warpSpeedMult = 1;
+
+    const p = state.player;
+    p.x = 0; p.y = 0; p.z = 9.5;
+    p.vx = 0; p.vy = 0; p.vz = 0;
+    p.roll = 0; p.pitch = 0; p.yaw = 0;
+    p.speed = 26.5 * stats.speedMult;
+    p.maxShield = 100 + stats.shieldBonus;
+    p.shield = p.maxShield;
+    p.shieldFlash = 0;
+    p.boostFuel = 100;
+    p.isBoosting = false;
+    p.invulnTimer = 0; p.evadeTimer = 0; p.evadeCooldown = 0; p.fireCooldown = 0; p.missileCooldown = 0.8;
+    p.tripleTimer = 0; p.rapidTimer = 0; p.pierceTimer = 0; p.magnetTimer = 0;
+    state.shipMeshObj.root.visible = true;
+    state.shipMeshObj.root.position.set(p.x, p.y, p.z);
+    state.shipMeshObj.root.rotation.set(0, 0, 0);
+    reticleGroup.visible = true;
+    state.pointer.active = false;
+
+    state.timers = { asteroidSpawn: 0.4, gemSpawn: 0.8, enemySpawn: 2.2, powerupSpawn: 8.5 };
+    spawnDiamond(-3.5, 1.0, -48);
+    spawnDiamond(3.5, -1.0, -56);
+    spawnAsteroid(-2.5, 0.5, -62, 'medium');
+
+    document.getElementById('startScreen').classList.add('hidden');
+    document.getElementById('gameOverScreen').classList.add('hidden');
+    document.getElementById('pauseScreen').classList.add('hidden');
+    document.getElementById('bossHud').classList.add('hidden');
+    document.getElementById('warningVignette').classList.add('opacity-0');
+    document.getElementById('hud').classList.remove('opacity-0');
+    document.getElementById('iconPause').classList.remove('hidden');
+    document.getElementById('iconPlay').classList.add('hidden');
+
+    portalSdk.startGameplay();
+    showEventBanner('ENTERING', `SECTOR 1: ${state.sectorConfig.name.toUpperCase()}`, state.sectorConfig.subtitle, 'sky', 2200);
+    updateHud();
+  }
+
+  let lastTime = performance.now();
+
+  function pauseGame() {
+    if (state.mode !== GAME_MODE.PLAYING) return;
+    state.mode = GAME_MODE.PAUSED;
+    state.pointer.active = false;
+    portalSdk.stopGameplay();
+    const pauseEl = document.getElementById('pauseScreen');
+    pauseEl.classList.remove('hidden'); pauseEl.classList.add('flex');
+    document.getElementById('iconPause').classList.add('hidden');
+    document.getElementById('iconPlay').classList.remove('hidden');
+  }
+
+  function resumeGame() {
+    if (state.mode !== GAME_MODE.PAUSED) return;
+    state.mode = GAME_MODE.PLAYING;
+    document.getElementById('pauseScreen').classList.add('hidden');
+    document.getElementById('pauseScreen').classList.remove('flex');
+    document.getElementById('iconPause').classList.remove('hidden');
+    document.getElementById('iconPlay').classList.add('hidden');
+    portalSdk.startGameplay();
+    lastTime = performance.now();
+  }
+
+  function triggerGameOver() {
+    state.mode = GAME_MODE.GAMEOVER;
+    state.pointer.active = false;
+    state.shipMeshObj.root.visible = false;
+    reticleGroup.visible = false;
+    document.getElementById('targetLockBox').classList.add('hidden');
+    resetWingTrails();
+    portalSdk.stopGameplay();
+
+    const coreHex = getCoreObj().hex;
+    audio.playExplosion(true);
+    triggerShake(1.15, 0.5);
+    emitShockwave3D(state.player.x, state.player.y, state.player.z, coreHex, 9, 0.5);
+    emitParticles3D(state.player.x, state.player.y, state.player.z, coreHex, 26, 20, 0.75);
+    spawnDebrisChunks(state.player.x, state.player.y, state.player.z, 0x94a3b8, 8);
+    document.getElementById('warningVignette').classList.add('opacity-0');
+
+    const isNewRecord = state.score > highScore;
+    if (isNewRecord) { highScore = state.score; writeStorage(STORAGE_KEY, String(highScore)); }
+    totalGemsBank += state.diamonds;
+    writeStorage(GEMS_BANK_KEY, String(totalGemsBank));
+    document.getElementById('startTotalGems').textContent = totalGemsBank.toLocaleString();
+    document.getElementById('startBestScore').textContent = highScore.toLocaleString();
+
+    document.getElementById('finalScore').textContent = state.score.toLocaleString();
+    document.getElementById('finalBestScore').textContent = highScore.toLocaleString();
+    document.getElementById('finalSector').textContent = `Sector ${state.sectorNum}`;
+    document.getElementById('finalDiamonds').textContent = state.diamonds.toLocaleString();
+    document.getElementById('newRecordBadge').classList.toggle('hidden', !(isNewRecord && state.score > 0));
+
+    setTimeout(() => {
+      if (state.mode === GAME_MODE.GAMEOVER) {
+        document.getElementById('hud').classList.add('opacity-0');
+        const goEl = document.getElementById('gameOverScreen');
+        goEl.classList.remove('hidden'); goEl.classList.add('flex');
+      }
+    }, 650);
+  }
+
+  function damagePlayer(amount) {
+    const p = state.player;
+    if (p.invulnTimer > 0 || p.evadeTimer > 0 || state.mode !== GAME_MODE.PLAYING) return;
+    p.shield = Math.max(0, p.shield - amount);
+    p.invulnTimer = 0.85;
+    p.shieldFlash = 0.35;
+    state.combo = 1; state.comboTimer = 0;
+    audio.playHit();
+    triggerShake(0.65, 0.25);
+    emitShockwave3D(p.x, p.y, p.z, 0xfb7185, 4.5, 0.28);
+    emitParticles3D(p.x, p.y, p.z, getCoreObj().hex, 12, 13, 0.4);
+    spawnFloatingPopup(p.x, p.y + 0.9, p.z, `-${amount} SHIELD`, '#fb7185');
+    if (p.shield <= 0) triggerGameOver();
+  }
+
+  function updateBoss(dt) {
+    const b = state.boss;
+    const p = state.player;
+    if (!b) return;
+
+    if (b.flashTimer > 0) {
+      b.flashTimer = Math.max(0, b.flashTimer - dt);
+      b.hullMat.emissive.setHex(b.flashTimer > 0 ? 0xffffff : 0x31102f);
+    }
+
+    if (b.dying) {
+      b.deathTimer -= dt;
+      b.explosionTick -= dt;
+      if (b.explosionTick <= 0) {
+        b.explosionTick = 0.15;
+        audio.playExplosion(false);
+        emitParticles3D(b.x + (Math.random() - 0.5) * 5, b.y + (Math.random() - 0.5) * 2, b.z + (Math.random() - 0.5) * 3, 0xf43f5e, 10, 14, 0.45);
+      }
+      if (b.deathTimer <= 0) {
+        audio.playExplosion(true);
+        portalSdk.happytime();
+        triggerShake(1.2, 0.55);
+        emitShockwave3D(b.x, b.y, b.z, 0xffffff, 14, 0.65);
+        spawnDebrisChunks(b.x, b.y, b.z, 0xf43f5e, 8);
+        state.score += 2500 * state.sectorNum;
+        addNovaCharge(35);
+        for (let i = 0; i < 6; i++) spawnDiamond(b.x + (Math.random() - 0.5) * 4, b.y, b.z, true);
+        spawnPowerup(b.x, b.y, b.z);
+        p.shield = Math.min(p.maxShield, p.shield + 35);
+        scene.remove(b.group);
+        disposeObject3D(b.group);
+        state.boss = null;
+        document.getElementById('bossHud').classList.add('hidden');
+        document.getElementById('bossHud').classList.remove('flex');
+        state.sectorState = 'CLEARED';
+        state.sectorStateTimer = 2.8;
+        state.warpSpeedMult = 3.2;
+        audio.playSectorClear();
+        showEventBanner(`SECTOR ${state.sectorNum} CLEARED!`, `+${(2500 * state.sectorNum).toLocaleString()} BONUS`, 'Engaging Hyperdrive...', 'success', 2500);
+      }
+      return;
+    }
+
+    if (b.entering) {
+      b.z += (b.targetZ - b.z) * Math.min(1, 2.5 * dt);
+      b.group.position.set(b.x, b.y, b.z);
+      if (Math.abs(b.z - b.targetZ) < 0.35) { b.z = b.targetZ; b.entering = false; }
+      return;
+    }
+
+    const hpRatio = b.hp / b.maxHp;
+    const newPhase = hpRatio <= 0.33 ? 3 : hpRatio <= 0.66 ? 2 : 1;
+    if (newPhase !== b.phase) {
+      b.phase = newPhase;
+      emitShockwave3D(b.x, b.y, b.z, 0xf43f5e, 8.5, 0.45);
+      updateBossHud();
+    }
+
+    b.movePhase += dt * (1.15 + (b.phase - 1) * 0.35);
+    b.x = Math.sin(b.movePhase) * Math.max(3, playBoundX - b.radius - 1);
+    b.y = 0.8 + Math.cos(b.movePhase * 0.9) * 1.8;
+    b.z = b.targetZ + Math.sin(b.movePhase * 2) * 1.5;
+    b.group.position.set(b.x, b.y, b.z);
+
+    const dz = Math.max(3, p.z - b.z);
+    const aimAng = Math.atan2(p.x - b.x, dz);
+    b.turret.rotation.y = aimAng;
+
+    b.attackTimer -= dt;
+    if (b.attackTimer <= 0) {
+      audio.playEnemyLaser();
+      const count = b.phase + 2;
+      const spd = 19 + b.phase * 2.5;
+      const vy = ((p.y - b.y) / dz) * spd;
+      for (let i = 0; i < count; i++) {
+        const ang = aimAng + (i - (count - 1) / 2) * 0.2;
+        spawnEnemyBolt(b.x + Math.sin(ang) * 2.5, b.y, b.z + Math.cos(ang) * 2.5, Math.sin(ang) * spd, vy, Math.cos(ang) * spd);
+      }
+      b.attackTimer = Math.max(0.9, 1.75 - b.phase * 0.25);
+    }
+
+    b.specialTimer -= dt;
+    if (b.specialTimer <= 0) {
+      if (b.phase >= 2) {
+        audio.playEnemyLaser();
+        const ringCount = 10;
+        for (let k = 0; k < ringCount; k++) {
+          const ang = (k / ringCount) * Math.PI * 2 + b.movePhase;
+          spawnEnemyBolt(b.x, b.y, b.z, Math.sin(ang) * 16, Math.cos(ang) * 6, Math.cos(ang) * 16);
+        }
+      } else {
+        spawnEnemy('bomber');
+      }
+      b.specialTimer = Math.max(3.2, 4.8 - b.phase * 0.5);
+    }
+
+    for (let j = state.lasers.length - 1; j >= 0; j--) {
+      const l = state.lasers[j];
+      if (!l.hitIds.has(b) && Math.hypot(l.x - b.x, l.y - b.y, l.z - b.z) < b.radius * 0.95) {
+        l.hitIds.add(b);
+        b.hp -= 1; b.flashTimer = 0.06; state.score += 25; addNovaCharge(1.2);
+        emitParticles3D(l.x, l.y, l.z, 0xf43f5e, 4, 9, 0.22);
+        if (l.pierceLeft > 0) l.pierceLeft -= 1;
+        else removeLaserAt(j);
+        updateBossHud();
+        if (b.hp <= 0 && !b.dying) {
+          b.hp = 0; b.dying = true; b.deathTimer = 1.3; b.explosionTick = 0;
+          state.enemyLasers.forEach(el => scene.remove(el.mesh)); state.enemyLasers = [];
+          updateBossHud();
+          break;
+        }
+      }
+    }
+
+    if (!b.dying && Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z) < b.radius * 0.85 + p.radius * 0.75) {
+      damagePlayer(35);
+    }
+  }
+
+  function updatePlayerFlight(dt) {
+    const p = state.player;
+    const boostMult = p.isBoosting ? 1.42 : 1.0;
+    const maxSpeedX = p.speed * boostMult;
+    const maxSpeedY = p.speed * 0.92 * boostMult;
+    const maxSpeedZ = p.speed * 0.85 * boostMult;
+
+    let inputX = 0, inputY = 0, inputZ = 0;
+    if (state.keys['ArrowLeft'] || state.keys['KeyA']) inputX -= 1;
+    if (state.keys['ArrowRight'] || state.keys['KeyD']) inputX += 1;
+    if (state.keys['ArrowUp'] || state.keys['KeyW']) inputY += 1;
+    if (state.keys['ArrowDown'] || state.keys['KeyS']) inputY -= 1;
+    if (state.keys['KeyE']) inputZ -= 1;
+    if (state.keys['KeyQ']) inputZ += 1;
+
+    const hasKeyboard = inputX !== 0 || inputY !== 0 || inputZ !== 0;
+    if (hasKeyboard) {
+      state.pointer.active = false;
+      const len = Math.hypot(inputX, inputY, inputZ);
+      const accel = 1 - Math.exp(-15 * dt);
+      p.vx += ((inputX / len) * maxSpeedX - p.vx) * accel;
+      p.vy += ((inputY / len) * maxSpeedY - p.vy) * accel;
+      p.vz += ((inputZ / len) * maxSpeedZ - p.vz) * accel;
+    } else if (state.pointer.active) {
+      const dx = state.pointer.targetX - p.x;
+      const dy = state.pointer.targetY - p.y;
+      const desiredVx = Math.max(-maxSpeedX, Math.min(maxSpeedX, dx * 4.4));
+      const desiredVy = Math.max(-maxSpeedY, Math.min(maxSpeedY, dy * 4.4));
+      const desiredVz = Math.max(-maxSpeedZ * 0.5, Math.min(maxSpeedZ * 0.5, (9.5 - p.z) * 2.2));
+      const steerDamping = 1 - Math.exp(-12.5 * dt);
+      p.vx += (desiredVx - p.vx) * steerDamping;
+      p.vy += (desiredVy - p.vy) * steerDamping;
+      p.vz += (desiredVz - p.vz) * steerDamping;
+    } else {
+      const coastDamping = Math.exp(-6.5 * dt);
+      p.vx *= coastDamping;
+      p.vy *= coastDamping;
+      p.vz += ((9.5 - p.z) * 1.4 - p.vz) * (1 - Math.exp(-4.5 * dt));
+    }
+
+    if (p.evadeTimer > 0) {
+      p.evadeTimer = Math.max(0, p.evadeTimer - dt);
+      p.vx += p.evadeDir * 42 * dt;
+    }
+
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.z += p.vz * dt;
+
+    if (p.x < -playBoundX) { p.x = -playBoundX; if (p.vx < 0) p.vx *= -0.25; }
+    else if (p.x > playBoundX) { p.x = playBoundX; if (p.vx > 0) p.vx *= -0.25; }
+
+    if (p.y < PLAY_Y_MIN) { p.y = PLAY_Y_MIN; if (p.vy < 0) p.vy *= -0.25; }
+    else if (p.y > PLAY_Y_MAX) { p.y = PLAY_Y_MAX; if (p.vy > 0) p.vy *= -0.25; }
+
+    if (p.z < PLAY_Z_MIN) { p.z = PLAY_Z_MIN; if (p.vz < 0) p.vz *= -0.25; }
+    else if (p.z > PLAY_Z_MAX) { p.z = PLAY_Z_MAX; if (p.vz > 0) p.vz *= -0.25; }
+
+    if (p.evadeTimer > 0) {
+      p.roll += p.evadeDir * ((Math.PI * 2) / 0.42) * dt;
+    } else {
+      const targetRoll = Math.max(-0.75, Math.min(0.75, -p.vx / 28));
+      p.roll += (targetRoll - p.roll) * Math.min(1, 14 * dt);
+    }
+    const targetPitch = Math.max(-0.45, Math.min(0.45, p.vy / 26));
+    const targetYaw = Math.max(-0.32, Math.min(0.32, -p.vx / 58));
+    p.pitch += (targetPitch - p.pitch) * Math.min(1, 14 * dt);
+    p.yaw += (targetYaw - p.yaw) * Math.min(1, 12 * dt);
+
+    state.shipMeshObj.root.position.set(p.x, p.y, p.z);
+    state.shipMeshObj.root.rotation.set(p.pitch, p.yaw, p.roll);
+    state.shipMeshObj.root.visible = p.invulnTimer <= 0 || p.evadeTimer > 0 || Math.floor(p.invulnTimer * 18) % 2 === 0;
+    state.shipMeshObj.shieldSphere.visible = p.shieldFlash > 0;
+    state.shipMeshObj.shieldMat.opacity = (p.shieldFlash / 0.35) * 0.42;
+    state.shipMeshObj.root.updateMatrixWorld();
+
+    if (p.isBoosting && Math.random() < 0.65) {
+      emitParticles3D(p.x + (Math.random() - 0.5) * 0.9, p.y + (Math.random() - 0.5) * 0.4, p.z + 1.8, state.shipMeshObj.coreHex, 1, 5, 0.22);
+    }
+
+    const span = state.shipMeshObj.wingSpan;
+    [-1, 1].forEach((side, idx) => {
+      const tipWorld = new THREE.Vector3(side * span, 0, 0.8).applyMatrix4(state.shipMeshObj.root.matrixWorld);
+      const tr = wingTrails[idx];
+      tr.history.unshift(tipWorld);
+      if (tr.history.length > TRAIL_POINTS) tr.history.pop();
+      if (tr.history.length >= 2) {
+        tr.line.visible = true;
+        const arr = tr.geo.attributes.position.array;
+        for (let k = 0; k < TRAIL_POINTS; k++) {
+          const pt = tr.history[Math.min(k, tr.history.length - 1)];
+          arr[k * 3] = pt.x;
+          arr[k * 3 + 1] = pt.y;
+          arr[k * 3 + 2] = pt.z + k * 0.45 * state.warpSpeedMult;
+        }
+        tr.geo.attributes.position.needsUpdate = true;
+      }
+    });
+  }
+
+  function update(dt) {
+    if (state.hitStopTimer > 0) {
+      state.hitStopTimer = Math.max(0, state.hitStopTimer - dt);
+      dt *= 0.22;
+    }
+
+    const p = state.player;
+    if (p.isBoosting && p.boostFuel > 0 && state.mode === GAME_MODE.PLAYING) {
+      p.boostFuel = Math.max(0, p.boostFuel - 34 * dt);
+      if (p.boostFuel <= 0) p.isBoosting = false;
+    } else {
+      p.boostFuel = Math.min(100, p.boostFuel + 18 * dt);
+    }
+
+    const targetWarp = p.isBoosting ? 1.85 : 1.0;
+    state.warpSpeedMult += (targetWarp - state.warpSpeedMult) * Math.min(1, 3.5 * dt);
+
+    const baseVel = (state.mode === GAME_MODE.PLAYING ? 34 : 12) * state.warpSpeedMult;
+    const starPosAttr = starField.geometry.attributes.position;
+    for (let i = 0; i < starCount; i++) {
+      let sz = starPosAttr.getZ(i) + baseVel * 0.72 * dt;
+      if (sz > 35) {
+        sz = -180;
+        starPosAttr.setX(i, (Math.random() - 0.5) * 140);
+        starPosAttr.setY(i, -14 + Math.random() * 48);
+      }
+      starPosAttr.setZ(i, sz);
+    }
+    starPosAttr.needsUpdate = true;
+
+    const stArr = streakGeo.attributes.position.array;
+    for (let i = 0; i < streakCount; i++) {
+      const sm = streakMeta[i];
+      sm.z += baseVel * 1.45 * sm.speedMult * dt;
+      if (sm.z > 28) {
+        sm.z = -135 - Math.random() * 25;
+        sm.x = (Math.random() - 0.5) * 65;
+        sm.y = -10 + Math.random() * 26;
+      }
+      const idx = i * 6;
+      const drawLen = sm.len * (0.7 + state.warpSpeedMult * 0.55);
+      stArr[idx] = sm.x; stArr[idx + 1] = sm.y; stArr[idx + 2] = sm.z;
+      stArr[idx + 3] = sm.x; stArr[idx + 4] = sm.y; stArr[idx + 5] = sm.z - drawLen;
+    }
+    streakGeo.attributes.position.needsUpdate = true;
+
+    gridHelper.position.z += baseVel * 0.45 * dt;
+    if (gridHelper.position.z > -15) gridHelper.position.z = -55;
+
+    sectorPlanet.rotation.y += dt * 0.045;
+    planetRing.rotation.z += dt * 0.015;
+    moonMesh.rotation.y += dt * 0.08;
+    sunFlareSprite.material.rotation += dt * 0.08;
+    orbitalStations.forEach(st => {
+      st.group.rotation.z += st.rotSpeed * dt;
+      st.group.position.z += baseVel * 0.14 * dt;
+      if (st.group.position.z > 20) st.group.position.z = -195;
+    });
+
+    for (let i = state.debrisChunks.length - 1; i >= 0; i--) {
+      const d = state.debrisChunks[i];
+      d.mesh.position.x += d.vx * dt;
+      d.mesh.position.y += d.vy * dt;
+      d.mesh.position.z += d.vz * dt;
+      d.mesh.rotation.x += d.rx * dt;
+      d.mesh.rotation.y += d.ry * dt;
+      d.life -= dt;
+      d.mesh.scale.setScalar(Math.max(0.01, d.life));
+      if (d.life <= 0) { scene.remove(d.mesh); d.mat.dispose(); state.debrisChunks.splice(i, 1); }
+    }
+
+    for (let i = state.popups.length - 1; i >= 0; i--) {
+      const pop = state.popups[i];
+      pop.y += pop.vy * dt;
+      pop.life -= dt;
+      const scr = projectToScreen(pop.x, pop.y, pop.z);
+      if (scr && pop.life > 0) {
+        pop.el.style.left = `${scr.x}px`;
+        pop.el.style.top = `${scr.y}px`;
+        pop.el.style.opacity = String(Math.min(1, (pop.life / pop.maxLife) * 1.5));
+      } else {
+        pop.el.remove();
+        state.popups.splice(i, 1);
+      }
+    }
+
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const pt = state.particles[i];
+      pt.mesh.position.x += pt.vx * dt;
+      pt.mesh.position.y += pt.vy * dt;
+      pt.mesh.position.z += pt.vz * dt;
+      pt.life -= dt;
+      const r = Math.max(0, pt.life / pt.maxLife);
+      pt.mat.opacity = r;
+      pt.mesh.scale.setScalar(r);
+      if (pt.life <= 0) { scene.remove(pt.mesh); pt.mat.dispose(); state.particles.splice(i, 1); }
+    }
+
+    for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+      const sw = state.shockwaves[i];
+      sw.life -= dt;
+      const t = 1 - Math.max(0, sw.life / sw.maxLife);
+      const scale = 0.5 + sw.maxScale * (1 - Math.pow(1 - t, 3));
+      sw.mesh.scale.set(scale, scale, 1);
+      sw.mat.opacity = (1 - t) * 0.8;
+      if (sw.life <= 0) { scene.remove(sw.mesh); sw.mesh.geometry.dispose(); sw.mat.dispose(); state.shockwaves.splice(i, 1); }
+    }
+
+    p.thrusterPhase += dt * 36;
+    const thrusterStretch = (0.88 + Math.sin(p.thrusterPhase) * 0.24) * (state.warpSpeedMult > 1.3 ? 1.85 : 1);
+    if (state.shipMeshObj) {
+      state.shipMeshObj.thrusterCones.forEach(c => { c.scale.z = thrusterStretch; });
+      const strobeOn = Math.floor(p.thrusterPhase * 0.14) % 4 === 0;
+      state.shipMeshObj.wingLights.forEach(wl => { wl.visible = strobeOn; });
+    }
+    thrusterLight.position.set(p.x, p.y + 0.2, p.z + 2.2);
+    thrusterLight.intensity = 1.9 + Math.sin(p.thrusterPhase) * 0.35;
+
+    if (state.mode === GAME_MODE.HANGAR) {
+      if (!state.hangarOrbit.dragging) state.hangarOrbit.yaw += dt * 0.45;
+      holoRing.rotation.z += dt * 0.8;
+      drydockRing.rotation.z -= dt * 0.25;
+      const dist = 6.8;
+      camera.fov += (56 - camera.fov) * Math.min(1, 8 * dt);
+      camera.updateProjectionMatrix();
+      camera.position.lerp(new THREE.Vector3(Math.sin(state.hangarOrbit.yaw) * Math.cos(state.hangarOrbit.pitch) * dist, 1.3 + Math.sin(state.hangarOrbit.pitch) * dist, Math.cos(state.hangarOrbit.yaw) * Math.cos(state.hangarOrbit.pitch) * dist), Math.min(1, 10 * dt));
+      camera.lookAt(0, 0.35, 0);
+      state.shipMeshObj.root.position.y = 0.4 + Math.sin(p.thrusterPhase * 0.08) * 0.14;
+      state.shipMeshObj.shieldSphere.visible = false;
+      return;
+    }
+
+    if (state.mode === GAME_MODE.MENU) {
+      camera.fov += (BASE_FOV - camera.fov) * Math.min(1, 6 * dt);
+      camera.updateProjectionMatrix();
+      camera.position.lerp(new THREE.Vector3(0, 3.8, 16.5), Math.min(1, 5 * dt));
+      camera.lookAt(0, 0.4, -18);
+      state.shipMeshObj.root.visible = true;
+      state.shipMeshObj.root.position.set(Math.sin(p.thrusterPhase * 0.04) * 1.8, Math.sin(p.thrusterPhase * 0.07) * 0.45, 8.5);
+      state.shipMeshObj.root.rotation.set(Math.cos(p.thrusterPhase * 0.07) * 0.08, 0, -Math.cos(p.thrusterPhase * 0.04) * 0.22);
+      state.shipMeshObj.shieldSphere.visible = false;
+      return;
+    }
+
+    const targetFov = BASE_FOV + (state.warpSpeedMult - 1) * 11 + (p.evadeTimer > 0 ? 6 : 0);
+    camera.fov += (targetFov - camera.fov) * Math.min(1, 7 * dt);
+    camera.updateProjectionMatrix();
+
+    let shakeX = 0, shakeY = 0;
+    if (state.shakeTime > 0) {
+      state.shakeTime = Math.max(0, state.shakeTime - dt);
+      shakeX = (Math.random() - 0.5) * 2 * state.shakeIntensity;
+      shakeY = (Math.random() - 0.5) * 2 * state.shakeIntensity;
+    }
+    camera.position.x += (p.x * 0.62 + shakeX - camera.position.x) * Math.min(1, 9 * dt);
+    camera.position.y += (p.y * 0.65 + 3.6 + shakeY - camera.position.y) * Math.min(1, 9 * dt);
+    camera.position.z += (p.z + 8.6 - camera.position.z) * Math.min(1, 9 * dt);
+    camera.lookAt(p.x * 0.45, p.y * 0.45 + 0.35, p.z - 28);
+
+    if (state.mode !== GAME_MODE.PLAYING) return;
+
+    state.difficulty = 1 + (state.sectorNum - 1) * 0.32 + (state.sectorProgress / state.sectorConfig.duration) * 0.28;
+    state.score += Math.floor(dt * 25 * state.sectorNum * (p.isBoosting ? 1.5 : 1));
+
+    if (state.sectorState === 'WAVE') {
+      state.sectorProgress += dt;
+      if (state.sectorProgress >= state.sectorConfig.duration) {
+        state.sectorProgress = state.sectorConfig.duration;
+        state.sectorState = 'WARNING';
+        state.sectorStateTimer = 2.4;
+        audio.playBossWarning();
+        document.getElementById('warningVignette').classList.remove('opacity-0');
+        showEventBanner('ALERT', 'BOSS APPROACHING', `${state.sectorConfig.bossName} Detected`, 'danger', 2200);
+      }
+    } else if (state.sectorState === 'WARNING') {
+      state.sectorStateTimer -= dt;
+      if (state.sectorStateTimer <= 0) {
+        state.sectorState = 'BOSS';
+        document.getElementById('warningVignette').classList.add('opacity-0');
+        spawnBoss();
+      }
+    } else if (state.sectorState === 'BOSS') {
+      updateBoss(dt);
+    } else if (state.sectorState === 'CLEARED') {
+      state.sectorStateTimer -= dt;
+      if (state.sectorStateTimer <= 0) {
+        state.sectorNum += 1;
+        applySectorTheme(getSectorConfig(state.sectorNum));
+        state.sectorProgress = 0;
+        state.sectorState = 'WAVE';
+        showEventBanner('ENTERING', `SECTOR ${state.sectorNum}: ${state.sectorConfig.name.toUpperCase()}`, state.sectorConfig.subtitle, 'sky', 2200);
+      }
+    }
+
+    if (state.combo > 1 && state.sectorState !== 'CLEARED') {
+      state.comboTimer -= dt;
+      if (state.comboTimer <= 0) { state.combo = 1; state.comboTimer = 0; }
+    }
+
+    if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+    if (p.shieldFlash > 0) p.shieldFlash = Math.max(0, p.shieldFlash - dt);
+    if (p.evadeCooldown > 0) p.evadeCooldown = Math.max(0, p.evadeCooldown - dt);
+    if (p.tripleTimer > 0) p.tripleTimer = Math.max(0, p.tripleTimer - dt);
+    if (p.rapidTimer > 0) p.rapidTimer = Math.max(0, p.rapidTimer - dt);
+    if (p.pierceTimer > 0) p.pierceTimer = Math.max(0, p.pierceTimer - dt);
+    if (p.magnetTimer > 0) p.magnetTimer = Math.max(0, p.magnetTimer - dt);
+
+    updatePlayerFlight(dt);
+
+    let bestTarget = null;
+    let bestDist = 72;
+    const allTargets = [];
+    if (state.boss && !state.boss.dying) allTargets.push(state.boss);
+    state.enemies.forEach(e => allTargets.push(e));
+    state.asteroids.forEach(a => allTargets.push(a));
+
+    for (let i = 0; i < allTargets.length; i++) {
+      const t = allTargets[i];
+      const dz = p.z - t.z;
+      if (dz > 4 && dz < bestDist && Math.abs(t.x - p.x) < 6.5 && Math.abs(t.y - p.y) < 5.5) {
+        bestDist = dz;
+        bestTarget = t;
+      }
+    }
+    state.lockedTarget = bestTarget;
+    const lockBox = document.getElementById('targetLockBox');
+    if (bestTarget) {
+      const scr = projectToScreen(bestTarget.x, bestTarget.y, bestTarget.z);
+      if (scr) {
+        lockBox.classList.remove('hidden');
+        lockBox.style.left = `${scr.x}px`;
+        lockBox.style.top = `${scr.y}px`;
+        document.getElementById('targetLockDist').textContent = `${Math.round(bestDist * 10)}m`;
+      } else {
+        lockBox.classList.add('hidden');
+      }
+    } else {
+      lockBox.classList.add('hidden');
+    }
+
+    reticleGroup.position.set(p.x, p.y, p.z - 24);
+    reticleRing.rotation.z += dt * 1.4;
+
+    const fireRate = p.rapidTimer > 0 ? p.baseFireRate * 0.58 : p.baseFireRate;
+    p.fireCooldown -= dt;
+    if (p.fireCooldown <= 0) { firePlayerWeapons(); p.fireCooldown = fireRate; }
+
+    const shipStats = getShipStats();
+    if ((shipStats.hasMissiles || p.tripleTimer > 0) && state.lockedTarget) {
+      p.missileCooldown -= dt;
+      if (p.missileCooldown <= 0) {
+        fireHomingMissile();
+        p.missileCooldown = 1.65;
+      }
+    }
+
+    if (state.sectorState === 'WAVE') {
+      state.timers.asteroidSpawn -= dt;
+      if (state.timers.asteroidSpawn <= 0) {
+        spawnAsteroid();
+        state.timers.asteroidSpawn = Math.max(0.42, 1.05 / Math.sqrt(state.difficulty));
+      }
+      state.timers.enemySpawn -= dt;
+      if (state.timers.enemySpawn <= 0) {
+        spawnEnemy();
+        state.timers.enemySpawn = Math.max(1.15, 2.5 / Math.sqrt(state.difficulty));
+      }
+    }
+    state.timers.gemSpawn -= dt;
+    if (state.timers.gemSpawn <= 0) { spawnDiamond(); state.timers.gemSpawn = 1.3 + Math.random() * 1.1; }
+
+    state.timers.powerupSpawn -= dt;
+    if (state.timers.powerupSpawn <= 0) { spawnPowerup(); state.timers.powerupSpawn = 10 + Math.random() * 4; }
+
+    for (let i = state.lasers.length - 1; i >= 0; i--) {
+      const l = state.lasers[i];
+      l.x += l.vx * dt; l.y += l.vy * dt; l.z += l.vz * dt;
+      l.mesh.position.set(l.x, l.y, l.z);
+      if (l.z < -85 || Math.abs(l.x) > 40 || Math.abs(l.y) > 25) { removeLaserAt(i); }
+    }
+
+    for (let i = state.missiles.length - 1; i >= 0; i--) {
+      const m = state.missiles[i];
+      m.life -= dt;
+      if (m.target && m.target.hp > 0) {
+        const dx = m.target.x - m.x;
+        const dy = m.target.y - m.y;
+        const dz = m.target.z - m.z;
+        const dist = Math.max(0.1, Math.hypot(dx, dy, dz));
+        const spd = 48;
+        m.vx += ((dx / dist) * spd - m.vx) * Math.min(1, 7 * dt);
+        m.vy += ((dy / dist) * spd - m.vy) * Math.min(1, 7 * dt);
+        m.vz += ((dz / dist) * spd - m.vz) * Math.min(1, 7 * dt);
+      }
+      m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt;
+      m.mesh.position.set(m.x, m.y, m.z);
+      m.mesh.lookAt(m.x + m.vx, m.y + m.vy, m.z + m.vz);
+      m.mesh.rotateX(Math.PI / 2);
+      if (Math.random() < 0.5) emitParticles3D(m.x, m.y, m.z + 0.4, getCoreObj().hex, 1, 3, 0.18);
+
+      let detonated = false;
+      const targets = [];
+      if (state.boss && !state.boss.dying) targets.push({ obj: state.boss, isBoss: true });
+      state.enemies.forEach((e, idx) => targets.push({ obj: e, isEnemy: true, idx }));
+      state.asteroids.forEach((a, idx) => targets.push({ obj: a, isRock: true, idx }));
+
+      for (let tIdx = 0; tIdx < targets.length; tIdx++) {
+        const entry = targets[tIdx];
+        const t = entry.obj;
+        if (Math.hypot(m.x - t.x, m.y - t.y, m.z - t.z) < t.radius + 0.9) {
+          t.hp -= 2;
+          emitParticles3D(m.x, m.y, m.z, 0xfbbf24, 8, 12, 0.32);
+          emitShockwave3D(m.x, m.y, m.z, 0xfbbf24, 3.2, 0.25);
+          if (entry.isBoss) {
+            t.flashTimer = 0.08;
+            updateBossHud();
+            if (t.hp <= 0 && !t.dying) {
+              t.hp = 0; t.dying = true; t.deathTimer = 1.3; t.explosionTick = 0;
+              state.enemyLasers.forEach(el => scene.remove(el.mesh)); state.enemyLasers = [];
+              updateBossHud();
+            }
+          } else if (entry.isEnemy && t.hp <= 0) {
+            state.combo = Math.min(8, state.combo + 1);
+            state.comboTimer = state.maxComboTime;
+            const pts = 220 * state.combo;
+            state.score += pts;
+            addNovaCharge(9);
+            audio.playExplosion(false);
+            emitParticles3D(t.x, t.y, t.z, t.trimColor, 12, 13, 0.42);
+            spawnDebrisChunks(t.x, t.y, t.z, t.origColor, 5);
+            spawnFloatingPopup(t.x, t.y, t.z, `+${pts} MISSILE!`, '#fbbf24');
+            spawnDiamond(t.x, t.y, t.z, true);
+            scene.remove(t.group);
+            disposeObject3D(t.group);
+            state.enemies.splice(entry.idx, 1);
+          } else if (entry.isRock && t.hp <= 0) {
+            const pts = 90 * state.combo;
+            state.score += pts;
+            addNovaCharge(4);
+            emitParticles3D(t.x, t.y, t.z, state.sectorConfig.rockColor, 10, 12, 0.38);
+            spawnDebrisChunks(t.x, t.y, t.z, state.sectorConfig.rockColor, 4);
+            scene.remove(t.mesh);
+            disposeObject3D(t.mesh);
+            state.asteroids.splice(entry.idx, 1);
+          }
+          detonated = true;
+          break;
+        }
+      }
+
+      if (detonated || m.life <= 0 || m.z < -85) {
+        scene.remove(m.mesh);
+        m.mat.dispose();
+        state.missiles.splice(i, 1);
+      }
+    }
+
+    for (let i = state.enemyLasers.length - 1; i >= 0; i--) {
+      const el = state.enemyLasers[i];
+      el.x += el.vx * dt; el.y += el.vy * dt; el.z += el.vz * dt;
+      el.mesh.position.set(el.x, el.y, el.z);
+
+      if (el.splitOnMid && !el.didSplit && el.z > -4) {
+        el.didSplit = true;
+        spawnEnemyBolt(el.x, el.y, el.z, -6, 0, 15);
+        spawnEnemyBolt(el.x, el.y, el.z, 0, 0, 17);
+        spawnEnemyBolt(el.x, el.y, el.z, 6, 0, 15);
+        scene.remove(el.mesh);
+        state.enemyLasers.splice(i, 1);
+        continue;
+      }
+
+      if (Math.hypot(el.x - p.x, el.y - p.y, el.z - p.z) < el.radius + p.radius * 0.65) {
+        scene.remove(el.mesh); state.enemyLasers.splice(i, 1);
+        damagePlayer(15);
+        continue;
+      }
+      if (el.z > 24 || Math.abs(el.x) > 36 || Math.abs(el.y) > 22) { scene.remove(el.mesh); state.enemyLasers.splice(i, 1); }
+    }
+
+    for (let i = state.asteroids.length - 1; i >= 0; i--) {
+      const a = state.asteroids[i];
+      a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt;
+      a.mesh.position.set(a.x, a.y, a.z);
+      a.mesh.rotation.x += a.rotVel.x * dt; a.mesh.rotation.y += a.rotVel.y * dt; a.mesh.rotation.z += a.rotVel.z * dt;
+
+      let destroyed = false;
+      for (let j = state.lasers.length - 1; j >= 0; j--) {
+        const l = state.lasers[j];
+        if (!l.hitIds.has(a) && Math.hypot(l.x - a.x, l.y - a.y, l.z - a.z) < a.radius + 0.55) {
+          l.hitIds.add(a);
+          a.hp -= 1;
+          emitParticles3D(l.x, l.y, l.z, 0x94a3b8, 4, 8, 0.25);
+          if (l.pierceLeft > 0) l.pierceLeft -= 1;
+          else removeLaserAt(j);
+          if (a.hp <= 0) {
+            const pts = (a.sizeTier === 'large' ? 150 : a.sizeTier === 'medium' ? 90 : 50) * state.combo;
+            state.score += pts;
+            addNovaCharge(4);
+            emitParticles3D(a.x, a.y, a.z, state.sectorConfig.rockColor, 10, 12, 0.38);
+            spawnDebrisChunks(a.x, a.y, a.z, state.sectorConfig.rockColor, a.sizeTier === 'large' ? 6 : 3);
+            spawnFloatingPopup(a.x, a.y, a.z, `+${pts}`, '#cbd5e1');
+            if (Math.random() < 0.45) spawnDiamond(a.x, a.y, a.z, true);
+            scene.remove(a.mesh); disposeObject3D(a.mesh); state.asteroids.splice(i, 1);
+            destroyed = true;
+            break;
+          }
+        }
+      }
+      if (destroyed) continue;
+
+      if (Math.hypot(a.x - p.x, a.y - p.y, a.z - p.z) < a.radius + p.radius * 0.72) {
+        scene.remove(a.mesh); disposeObject3D(a.mesh); state.asteroids.splice(i, 1);
+        damagePlayer(22);
+        continue;
+      }
+      if (a.z > 24) { scene.remove(a.mesh); disposeObject3D(a.mesh); state.asteroids.splice(i, 1); }
+    }
+
+    for (let i = state.enemies.length - 1; i >= 0; i--) {
+      const e = state.enemies[i];
+      e.wavePhase += dt * e.waveFreq;
+      e.z += e.vz * dt;
+
+      if (e.flashTimer > 0) {
+        e.flashTimer = Math.max(0, e.flashTimer - dt);
+        e.hullMat.emissive.setHex(e.flashTimer > 0 ? 0xffffff : e.origColor);
+      }
+
+      if (e.type === 'stalker') {
+        e.dashCooldown -= dt;
+        if (e.dashCooldown <= 0.35 && e.dashCooldown > 0) {
+          e.coreMesh.scale.setScalar(1.7);
+        } else {
+          e.coreMesh.scale.setScalar(1);
+        }
+        if (e.dashCooldown <= 0 && e.dashTimer <= 0) {
+          e.dashDir = p.x >= e.x ? 1 : -1;
+          e.dashTimer = 0.42;
+          e.dashCooldown = 2.1;
+        }
+        if (e.dashTimer > 0) {
+          e.dashTimer -= dt;
+          e.x += e.dashDir * 19 * dt;
+        } else {
+          e.x += Math.sin(e.wavePhase) * e.waveAmp * dt;
+        }
+      } else {
+        e.x = e.startX + Math.sin(e.wavePhase) * e.waveAmp;
+      }
+      e.y = e.startY + Math.cos(e.wavePhase * 0.85) * 1.4;
+      e.x = Math.max(-playBoundX + 1, Math.min(playBoundX - 1, e.x));
+      e.y = Math.max(PLAY_Y_MIN + 0.5, Math.min(PLAY_Y_MAX - 0.5, e.y));
+      e.group.position.set(e.x, e.y, e.z);
+      e.group.rotation.z = -Math.cos(e.wavePhase) * 0.35;
+
+      e.fireTimer -= dt;
+      if (e.fireTimer <= 0 && e.z > -54 && e.z < 4) {
+        audio.playEnemyLaser();
+        const dz = Math.max(2, p.z - e.z);
+        if (e.type === 'bomber') {
+          spawnEnemyBolt(e.x, e.y, e.z + 1, 0, ((p.y - e.y) / dz) * 13, 13, { isMine: true, splitOnMid: true });
+          e.fireTimer = 2.1;
+        } else {
+          const ang = Math.atan2(p.x - e.x, dz);
+          const vy = ((p.y - e.y) / dz) * 19;
+          spawnEnemyBolt(e.x, e.y, e.z + 1, Math.sin(ang) * 19, vy, Math.cos(ang) * 19);
+          e.fireTimer = 1.45;
+        }
+      }
+
+      let killed = false;
+      for (let j = state.lasers.length - 1; j >= 0; j--) {
+        const l = state.lasers[j];
+        if (!l.hitIds.has(e) && Math.hypot(l.x - e.x, l.y - e.y, l.z - e.z) < e.radius + 0.6) {
+          l.hitIds.add(e);
+          e.hp -= 1;
+          e.flashTimer = 0.06;
+          if (l.pierceLeft > 0) l.pierceLeft -= 1;
+          else removeLaserAt(j);
+          if (e.hp <= 0) {
+            state.combo = Math.min(8, state.combo + 1);
+            state.comboTimer = state.maxComboTime;
+            const pts = 220 * state.combo;
+            state.score += pts;
+            addNovaCharge(9);
+            state.hitStopTimer = 0.025;
+            audio.playExplosion(false);
+            emitParticles3D(e.x, e.y, e.z, e.trimColor, 12, 13, 0.42);
+            spawnDebrisChunks(e.x, e.y, e.z, e.origColor, 5);
+            spawnFloatingPopup(e.x, e.y, e.z, `+${pts} x${state.combo}`, '#fde047');
+            spawnDiamond(e.x, e.y, e.z, true);
+            if (Math.random() < 0.25) spawnPowerup(e.x, e.y, e.z);
+            scene.remove(e.group); disposeObject3D(e.group); state.enemies.splice(i, 1);
+            killed = true;
+            break;
+          }
+        }
+      }
+      if (killed) continue;
+
+      if (Math.hypot(e.x - p.x, e.y - p.y, e.z - p.z) < e.radius + p.radius * 0.72) {
+        scene.remove(e.group); disposeObject3D(e.group); state.enemies.splice(i, 1);
+        damagePlayer(24);
+        continue;
+      }
+      if (e.z > 24) { scene.remove(e.group); disposeObject3D(e.group); state.enemies.splice(i, 1); }
+    }
+
+    for (let i = state.gems.length - 1; i >= 0; i--) {
+      const g = state.gems[i];
+      g.phase += dt * 4;
+      const distToPlayer = Math.hypot(p.x - g.x, p.y - g.y, p.z - g.z);
+      const magnetRadius = p.magnetTimer > 0 ? 18 : 6.2;
+      if (distToPlayer < magnetRadius && distToPlayer > 0.01) {
+        const pull = p.magnetTimer > 0 ? 38 : 22;
+        g.vx += ((p.x - g.x) / distToPlayer) * pull * dt;
+        g.vy += ((p.y - g.y) / distToPlayer) * pull * dt;
+        g.vz += ((p.z - g.z) / distToPlayer) * pull * dt;
+      } else {
+        g.vz += (16 - g.vz) * Math.min(1, 3 * dt);
+        g.vx *= Math.pow(0.25, dt);
+        g.vy *= Math.pow(0.25, dt);
+      }
+      g.x += g.vx * dt; g.y += g.vy * dt; g.z += g.vz * dt;
+      g.group.position.set(g.x, g.y + Math.sin(g.phase) * 0.2, g.z);
+      g.group.rotation.y += dt * 3.5;
+      g.haloRing.rotation.x += dt * 2.2;
+
+      if (distToPlayer < g.radius + p.radius + 0.55) {
+        state.diamonds += 1;
+        state.combo = Math.min(8, state.combo + 1);
+        state.comboTimer = state.maxComboTime;
+        const pts = g.value * state.combo;
+        state.score += pts;
+        addNovaCharge(g.isRare ? 12 : 6);
+        audio.playDiamond();
+        spawnFloatingPopup(g.x, g.y, g.z, g.isRare ? `RARE +${pts}` : `+${pts}`, g.isRare ? '#f0abfc' : '#67e8f9');
+        scene.remove(g.group); disposeObject3D(g.group); state.gems.splice(i, 1);
+        continue;
+      }
+      if (g.z > 24) { scene.remove(g.group); disposeObject3D(g.group); state.gems.splice(i, 1); }
+    }
+
+    for (let i = state.powerups.length - 1; i >= 0; i--) {
+      const pw = state.powerups[i];
+      pw.z += pw.vz * dt;
+      pw.group.position.set(pw.x, pw.y, pw.z);
+      pw.torus.rotation.x += dt * 2.5; pw.torus.rotation.y += dt * 3.2;
+
+      if (Math.hypot(pw.x - p.x, pw.y - p.y, pw.z - p.z) < pw.radius + p.radius + 0.5) {
+        audio.playPowerup();
+        if (pw.type === 'triple') p.tripleTimer = 10;
+        else if (pw.type === 'rapid') p.rapidTimer = 10;
+        else if (pw.type === 'pierce') p.pierceTimer = 10;
+        else if (pw.type === 'magnet') p.magnetTimer = 11;
+        else if (pw.type === 'shield') p.shield = Math.min(p.maxShield, p.shield + 35);
+        state.score += 150 * state.combo;
+        spawnFloatingPopup(pw.x, pw.y, pw.z, pw.type.toUpperCase() + '!', '#34d399');
+        scene.remove(pw.group); disposeObject3D(pw.group); state.powerups.splice(i, 1);
+        continue;
+      }
+      if (pw.z > 24) { scene.remove(pw.group); disposeObject3D(pw.group); state.powerups.splice(i, 1); }
+    }
+
+    updateHud();
+  }
+
+  // Attach all UI, Hangar tab, Test Lab, Pointer & Keyboard event listeners
+  document.querySelectorAll('.hangar-tab').forEach(tabBtn => {
+    tabBtn.addEventListener('click', () => {
+      audio.init();
+      audio.playUiClick();
+      currentHangarTab = tabBtn.getAttribute('data-tab');
+      document.querySelectorAll('.hangar-tab').forEach(b => {
+        b.className = b === tabBtn
+          ? 'hangar-tab active py-2 px-2 rounded-xl font-display text-[11px] sm:text-xs font-bold uppercase tracking-wider bg-sky-500 text-slate-950 transition cursor-pointer'
+          : 'hangar-tab py-2 px-2 rounded-xl font-display text-[11px] sm:text-xs font-bold uppercase tracking-wider text-slate-300 hover:text-white transition cursor-pointer';
+      });
+      renderHangarOptions();
+    });
+  });
+
+  document.getElementById('btnOpenHangar').addEventListener('click', () => openHangar(GAME_MODE.MENU));
+  document.getElementById('btnGameOverHangar').addEventListener('click', () => openHangar(GAME_MODE.GAMEOVER));
+  document.getElementById('btnHangarBack').addEventListener('click', closeHangarToMenu);
+  document.getElementById('btnHangarLaunch').addEventListener('click', () => {
+    drydockGroup.visible = false;
+    document.getElementById('hangarScreen').classList.add('hidden');
+    document.getElementById('hangarScreen').classList.remove('flex');
+    startNewGame();
+  });
+
+  document.getElementById('btnEvade').addEventListener('click', (e) => {
+    e.stopPropagation();
+    audio.init();
+    triggerEvadeRoll();
+  });
+
+  const btnBoostEl = document.getElementById('btnBoost');
+  btnBoostEl.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    audio.init();
+    if (state.player.boostFuel > 12) {
+      state.player.isBoosting = true;
+      audio.playBoost();
+    }
+  });
+  window.addEventListener('pointerup', () => { state.player.isBoosting = false; });
+
+  document.getElementById('btnNova').addEventListener('click', () => { audio.init(); triggerNovaBlast(); });
+
+  document.getElementById('btnTestWeapons').addEventListener('click', () => {
+    audio.init(); audio.playPowerup();
+    state.player.tripleTimer = 14; state.player.rapidTimer = 14; state.player.pierceTimer = 14; state.novaCharge = 100;
+    resumeGame();
+  });
+  document.getElementById('btnTestSquad').addEventListener('click', () => {
+    audio.init(); spawnEnemy('bomber'); spawnEnemy('stalker');
+    resumeGame();
+  });
+  document.getElementById('btnTestBoss').addEventListener('click', () => {
+    audio.init();
+    state.sectorProgress = state.sectorConfig.duration;
+    state.sectorState = 'BOSS';
+    document.getElementById('warningVignette').classList.add('opacity-0');
+    if (!state.boss) spawnBoss();
+    resumeGame();
+  });
+
+  document.getElementById('btnStart').addEventListener('click', startNewGame);
+  document.getElementById('btnPlayAgain').addEventListener('click', startNewGame);
+  document.getElementById('btnResume').addEventListener('click', resumeGame);
+  document.getElementById('btnRestartFromPause').addEventListener('click', startNewGame);
+  document.getElementById('btnPause').addEventListener('click', () => {
+    if (state.mode === GAME_MODE.PLAYING) pauseGame();
+    else if (state.mode === GAME_MODE.PAUSED) resumeGame();
+  });
+  document.getElementById('btnMute').addEventListener('click', () => {
+    audio.init();
+    const muted = audio.toggleMute();
+    document.getElementById('iconSoundOn').classList.toggle('hidden', muted);
+    document.getElementById('iconSoundOff').classList.toggle('hidden', !muted);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state.mode === GAME_MODE.PLAYING) pauseGame();
+  });
+
+  function screenToFlightSpace(clientX, clientY, isTouch) {
+    const nx = (clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+    const adjustedY = isTouch ? clientY - 38 : clientY;
+    const ny = -((adjustedY / Math.max(1, window.innerHeight)) * 2 - 1);
+    return {
+      x: Math.max(-playBoundX, Math.min(playBoundX, nx * playBoundX * 1.15)),
+      y: Math.max(PLAY_Y_MIN, Math.min(PLAY_Y_MAX, ny * PLAY_Y_MAX * 1.18))
+    };
+  }
+
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    if (state.mode === GAME_MODE.HANGAR) {
+      state.hangarOrbit.dragging = true; state.hangarOrbit.lastX = e.clientX; state.hangarOrbit.lastY = e.clientY;
+      return;
+    }
+    if (state.mode !== GAME_MODE.PLAYING) return;
+    audio.init();
+    const now = performance.now();
+    if (now - state.pointer.lastTapTime < 260) {
+      triggerEvadeRoll();
+    }
+    state.pointer.lastTapTime = now;
+    const pt = screenToFlightSpace(e.clientX, e.clientY, e.pointerType === 'touch');
+    state.pointer.active = true;
+    state.pointer.targetX = pt.x;
+    state.pointer.targetY = pt.y;
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (state.mode === GAME_MODE.HANGAR && state.hangarOrbit.dragging) {
+      const dx = e.clientX - state.hangarOrbit.lastX;
+      const dy = e.clientY - state.hangarOrbit.lastY;
+      state.hangarOrbit.lastX = e.clientX; state.hangarOrbit.lastY = e.clientY;
+      state.hangarOrbit.yaw -= dx * 0.012;
+      state.hangarOrbit.pitch = Math.max(-0.25, Math.min(1.15, state.hangarOrbit.pitch + dy * 0.009));
+      return;
+    }
+    if (!state.pointer.active || state.mode !== GAME_MODE.PLAYING) return;
+    const pt = screenToFlightSpace(e.clientX, e.clientY, e.pointerType === 'touch');
+    state.pointer.targetX = pt.x;
+    state.pointer.targetY = pt.y;
+  });
+
+  window.addEventListener('pointerup', () => { state.pointer.active = false; state.hangarOrbit.dragging = false; });
+  window.addEventListener('pointercancel', () => { state.pointer.active = false; state.hangarOrbit.dragging = false; });
+
+  window.addEventListener('keydown', (e) => {
+    state.keys[e.code] = true;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+    if (e.code === 'Space' && state.mode === GAME_MODE.PLAYING) triggerNovaBlast();
+    if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && state.mode === GAME_MODE.PLAYING) triggerEvadeRoll();
+    if (e.code === 'KeyB' && state.mode === GAME_MODE.PLAYING && state.player.boostFuel > 12) {
+      if (!state.player.isBoosting) audio.playBoost();
+      state.player.isBoosting = true;
+    }
+    if (e.code === 'Escape' || e.code === 'KeyP') {
+      if (state.mode === GAME_MODE.PLAYING) pauseGame();
+      else if (state.mode === GAME_MODE.PAUSED) resumeGame();
+    }
+    if (e.code === 'Enter' && (state.mode === GAME_MODE.MENU || state.mode === GAME_MODE.GAMEOVER)) startNewGame();
+  });
+  window.addEventListener('keyup', (e) => {
+    state.keys[e.code] = false;
+    if (e.code === 'KeyB') state.player.isBoosting = false;
+  });
+
+  // Hydrate bank UI & start animation loop immediately
+  document.getElementById('startTotalGems').textContent = totalGemsBank.toLocaleString();
+  document.getElementById('startBestScore').textContent = highScore.toLocaleString();
+  portalSdk.loadingDone();
+
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const currentNow = typeof now === 'number' ? now : performance.now();
+    const dt = Math.min(Math.max((currentNow - lastTime) / 1000, 0), 0.05);
+    lastTime = currentNow;
+    try {
+      update(dt);
+      renderer.render(scene, camera);
+    } catch (err) {
+      console.error('Star Drifter 3D loop error:', err);
+    }
+  }
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
